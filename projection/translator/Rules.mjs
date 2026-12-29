@@ -316,7 +316,7 @@ function restore(label, x) {
         if (O.compare(base.argument, child(label, 1).low) >= 0) return { body: unfold(label, x), role: 0 };
         t = base.argument;
     } else if (base.kind === "point" && base.level === p.level - 1) t = O.times(edge, base.index);
-    else if (base.kind === "indexed" && !base.parameters && O.isZero(base.order)) {
+    else if (base.kind === "indexed") {
         let unit = base.name === "I" ? O.times(edge, edge) : base.name === "M" ? O.power(edge, edge) : ["OFP", "αfp"].includes(base.name) ? O.times(edge, p) : invalid(x);
         t = O.times(unit, base.index);
     } else invalid(x);

@@ -161,7 +161,7 @@ function address(index) {
     if (!items.length) return index;
     const h = O.unit(items[0]);
     if (O.same(h, closedMahlo)) return O.add(atMahlo, O.join(items.slice(1)));
-    if (h.kind === "indexed" && !h.parameters && O.isZero(h.order)) {
+    if (h.kind === "indexed") {
         const fac = critical.find((r) => r.name === h.name)?.increment ?? (h.name === "I" ? edge : h.name === "OFP" ? inaccessible : h.name === "M" ? powerD : null);
         if (fac) {
             const idx = O.terms(h.index), top = idx[0];

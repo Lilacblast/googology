@@ -9,7 +9,7 @@ import {forward,inverse} from './Higher.mjs';
 import {parameters,fromParameters} from './Arguments.mjs';
 import {explicit,compare as compareValues} from './Parameters.mjs';
 import {liftedContext,writeLifted,liftedLeaf,writeReturn} from './Returns.mjs';
-import {readValue,arithmetic} from './Reading.mjs';
+import {readValue,arithmetic,parseBound} from './Reading.mjs';
 
 const firstReturn=O.project(O.Omega,O.project(O.alpha,O.point(2,O.natural(2))));
 
@@ -208,7 +208,7 @@ function candidateText(term,expected) {
     if(lift) {
         const {stem,index,follow}=lift;
         const lifted=checked(expected,()=>{
-            const x=writeLifted(Formula.parse(print(stem)),index,follow && Formula.parse(print(follow)));
+            const x=writeLifted(parseBound(print(stem)),index,follow && parseBound(print(follow)));
             return x && Formula.print(x);
         }) ?? checked(expected,()=>{
             if(!index)return;
@@ -229,7 +229,7 @@ function candidateText(term,expected) {
             while(k && Binding.comparePoints(Binding.name(O.unit(xs[k-1])),O.alpha)<0)k--;
             const grouped=k>1 && k<xs.length ? [O.join(xs.slice(0,k)),...xs.slice(k)] : xs;
             const parts=grouped.map(t=>{
-                const inner=Formula.parse(print(Binding.apply(O.Omega,O.unit(t))));
+                const inner=parseBound(print(Binding.apply(O.Omega,O.unit(t))));
                 const a=inner.kind==='projection' && O.same(inner.subscript,O.Omega) ?
                     inner.argument : O.log(inner);
                 return O.multiple(a,O.coefficient(t));
@@ -239,7 +239,7 @@ function candidateText(term,expected) {
         if(joined)return joined;
     }
     const opened=checked(expected,()=>{
-        const x=writeReturn(term,u=>Formula.parse(print(u)));
+        const x=writeReturn(term,u=>parseBound(print(u)));
         return x && Formula.printFactors(x);
     });
     if(opened)return opened;

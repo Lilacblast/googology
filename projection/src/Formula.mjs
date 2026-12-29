@@ -37,7 +37,7 @@ export function parse(input,operations) {
     if (s==='∅') return zero;
     const closing=closingPositions(s);
     let i=0;
-    const ready=operations && !/[,@]/.test(s) ? new Map() : undefined;
+    const ready=operations?.sum ? new Map() : undefined;
     function error(reason) {
         throw new SyntaxError(reason+'（第 '+(i+1)+' 个字符）');
     }
@@ -88,14 +88,6 @@ export function parse(input,operations) {
         if (s[i]==='(' && !head) {
             i++;
             const index=sum();
-            if (name==='I' && (s[i]===',' || s[i]==='@')) {
-                const place=accept('@') ? sum() : undefined;
-                const middle=[];
-                while (accept(',')) middle.push(sum());
-                need(')');
-                const last=middle.pop() ?? zero;
-                return indexed(name,last,index,place || middle.length ? {place,middle} : undefined);
-            }
             if (s[i]===',') error(name+' 只接受一个编号');
             need(')');
             return indexed(name,index);
@@ -237,17 +229,10 @@ function parts(x,separate) {
         case 'indexed': {
             const {name}=x;
             if (name==='OFP') return fixedPoint(x.index);
-            if (name==='I' && x.parameters) {
-                const {place,middle}=x.parameters;
-                const out=['I(',x.order];
-                if (place) out.push('@','(',place,')');
-                for (const t of middle) out.push(',',t);
-                if (!place || middle.length || !isZero(x.index)) out.push(',',x.index);
-                out.push(')');
-                return out;
+            if (name==='αfp' && isOne(x.index)) {
+                const b=point(3,one);
+                return projectionParts(b,times(boundary(b,2),b));
             }
-            if (name==='I' && !isZero(x.order))
-                return [name,'(',x.order,',',x.index,')'];
             if (isOne(x.index) && ['I','M','IFP','MFP','αfp'].includes(name)) return [name];
             return [name,'_{',x.index,'}'];
         }
@@ -257,7 +242,7 @@ function parts(x,separate) {
             if (isOmega(base)) return ['ω^{',x.exponent,'}'];
             const {quotient,rest}=divide(x.exponent,base);
             if (base.kind==='projection' && isOne(quotient) && compare(rest,base.subscript)<0) {
-                const factor=separate && (isSuccessor(rest) || same(base.subscript,alpha) && principal(unit(rest)));
+                const factor=separate && (isSuccessor(rest) || base.subscript.level>=2 && principal(unit(rest)));
                 if (!factor) return projectionParts(base.subscript,add(base.argument,rest));
             }
             const out=isOne(quotient) ? [base] : [base,'^{',quotient,'}'];

@@ -189,7 +189,7 @@ function address(index) {
     const items = O.terms(index);
     if (!items.length) return index;
     const h = O.unit(items[0]);
-    if (h.kind === "indexed" && !h.parameters && O.isZero(h.order)) {
+    if (h.kind === "indexed") {
         const fac = critical.find((r) => r.name === h.name)?.increment ??
             (h.name === "I" ? edge : h.name === "OFP" ? O.alpha : h.name === "M" ? powerD : null);
         if (fac) {

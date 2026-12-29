@@ -270,15 +270,9 @@ function normalRank(x) {
         case 'point':
             result=rankNode(pointTag(x.level),[normalRank(x.index)]);
             break;
-        case 'indexed': {
-            const args=[];
-            if (x.parameters) args.push(normalRank(x.parameters.place ?? natural(x.parameters.middle.length+1)));
-            args.push(normalRank(x.order));
-            if (x.parameters) for (const t of x.parameters.middle) args.push(normalRank(t));
-            args.push(normalRank(x.index));
-            result=rankNode(4+family(x),args);
+        case 'indexed':
+            result=rankNode(4+family(x),[normalRank(x.index)]);
             break;
-        }
         case 'projection':
             result=projectionRank(x);
             break;
@@ -409,7 +403,7 @@ function family(x) {
     switch (x.name) {
         case 'Π': return 1.1;
         case 'OFP': return 1.2;
-        case 'I': return x.parameters || !isZero(x.order) ? 1.46 : 1.4;
+        case 'I': return 1.4;
         case 'IFP': return 1.45;
         case 'M': return 1.5;
         case 'MFP': return 1.55;
@@ -431,14 +425,11 @@ export function point(level,index=one) {
     return {kind:'point',level,index};
 }
 export const boundary=(s,level)=>point(level,successor(s));
-export function indexed(name,index=one,order=zero,parameters) {
-    if (!parameters && isZero(order) && isZero(index)) return zero;
+export function indexed(name,index=one) {
+    if (isZero(index)) return zero;
     if (name==='Π' && isOmega(index)) return project(alpha,point(2,natural(2)));
-    const out={kind:'indexed',name,index,order};
-    if (parameters) out.parameters=parameters;
-    if (hasFamily(index) && (family(index)>family(out) ||
-        (index.kind==='indexed' && family(index)===family(out) && compareOrder(index,out)>0)) &&
-        compare(largestParameter(out),index)<0) return index;
+    const out={kind:'indexed',name,index};
+    if (hasFamily(index) && family(index)>family(out)) return index;
     return out;
 }
 const selfAt=s=>raw(s,s);
@@ -466,27 +457,6 @@ export function origin(s) {
     else throw new SyntaxError('ψ 的下标须为投影点');
     originCache.set(s,result);
     return result;
-}
-
-function compareOrder(x,y) {
-    if (!x.parameters && !y.parameters) return compare(x.order,y.order);
-    const a=x.parameters,b=y.parameters;
-    const left=a?.middle ?? [],right=b?.middle ?? [];
-    const c=compare(a?.place ?? natural(left.length+1),b?.place ?? natural(right.length+1)) ||
-        compare(x.order,y.order) || sign(left.length,right.length);
-    if (c) return c;
-    for (let i=0;i<left.length;i++) {
-        const result=compare(left[i],right[i]);
-        if (result) return result;
-    }
-    return 0;
-}
-function largestParameter(x) {
-    let top=x.order;
-    if (x.parameters) {
-        for (const p of [x.parameters.place,...x.parameters.middle]) if (p && compare(p,top)>0) top=p;
-    }
-    return top;
 }
 
 function coordinate(p,level) {
@@ -652,14 +622,14 @@ function rawRank(x) {
         const list=terms(x);
         for (let i=list.length-1;i>=0;i--) out=sumRank(rawRank(unit(list[i])),coefficient(list[i]),out);
     } else if (x.kind==='point') out=rankNode(pointTag(x.level),[rawRank(x.index)]);
-    else if (x.kind==='indexed') out=rankNode(4+family(x),[rawRank(x.order),rawRank(x.index)]);
+    else if (x.kind==='indexed') out=rankNode(4+family(x),[rawRank(x.index)]);
     else out=normalRank(x);
     rawRanks.set(x,out);
     return out;
 }
 // Read the terminal self-fold only in its enclosing projection.
 // In particular ψ_α(α) and ψ_α(D) are different before applying ψ.
-const firstInaccessible=t=>named(t,'I') && !t.parameters && isZero(t.order) && isOne(t.index);
+const firstInaccessible=t=>named(t,'I') && isOne(t.index);
 function inherit(s,t) {
     if (s.kind!=='point') return t;
     const start=selfStart(t);
@@ -943,20 +913,15 @@ function powerTail(x,self) {
     return mapSequence(decompose(base,self),i=>times(prefix,i));
 }
 function indexedSequence(x) {
-    const {name,index,order,parameters}=x;
-    if (isLimit(index)) return mapSequence(decompose(index),i=>indexed(name,i,order,parameters));
+    const {name,index}=x;
+    if (isLimit(index)) return mapSequence(decompose(index),i=>indexed(name,i));
     const prev=isSuccessor(index) ? predecessor(index) : zero;
-    if (name==='I' && (parameters || !isZero(order))) {
-        const top=largestParameter(x);
-        const initial=compare(prev,top)>0 ? successor(indexed(name,prev,order,parameters)) : boundary(top,1);
-        return iterate(initial,y=>indexed('I',y));
-    }
     const level=name==='αfp' ? 2 : 1;
     // The lower endpoint is the previous member of this very family.
     // For example I_{OFP+1} has to cross I_{OFP}, not just OFP.
     let initial=first(level);
     if (!isZero(prev)) {
-        const prior=indexed(name,prev,order);
+        const prior=indexed(name,prev);
         initial=prior===prev ? boundary(prev,level) : successor(prior);
     }
     if (name==='I') return iterate(initial,y=>indexed('OFP',y));

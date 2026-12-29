@@ -226,6 +226,85 @@ for(const api of [Q,bundled]) {
             assert.equal(P.compare(readValue(text),parameters(next)),0);
         }
     }
+    const insideAlpha=t=>'ψ(ψ_{α}('+t+'))';
+    const overBeta=t=>'ψ_{β}('+t+')';
+    const upperReturn=t=>overBeta(t+'+ψ_{β_{2}}('+t+')·ω');
+    const nextLevel=t=>t+'+ψ_{α_{2}}('+t+')·ω';
+    for(const [suffix,body] of [
+        ['32 222 32 222','α_{ω}^{2}·2'],
+        ['322 32 222','α_{ω^{2}}·α_{ω}'],
+        ['322 42 222','α_{α_{ω}}'],
+        ['322 42 3',overBeta('α_{β+1}·β')],
+        ['322 421',nextLevel(overBeta('α_{β+1}·Ω_{β+1}'))],
+        ['322 422',overBeta('α_{β+1}^{2}·ω')],
+        ['33',overBeta('β_{2}')],
+        ['33 32',overBeta('β_{2}')+'·α_{2}'],
+        ['33 32 43',overBeta('β_{2}+β')],
+        ['33 321',nextLevel(overBeta('β_{2}+Ω_{β+1}'))],
+        ['33 322',upperReturn('β_{2}')],
+        ['33 422',upperReturn('β_{2}·α_{β+1}')],
+        ['331',nextLevel(overBeta('Ω_{β_{2}+1}'))],
+        ['332',upperReturn('α_{β_{2}+1}')],
+        ['332 4',overBeta('α_{β_{2}+1}·ω')],
+        ['332 432',upperReturn('α_{β_{2}+1}^{2}')],
+        ['332 44',overBeta('β_{3}')],
+        ['332 442',upperReturn('α_{β_{3}+1}')]
+    ]) {
+        const m='0 111 222 '+suffix,s=checkText(api,m);
+        assert.equal(s,insideAlpha(body),m);
+        for(const [fn,mode] of modes)for(const i of [0,1,2,4]) {
+            const next=api.fundamental(api.readClosed(s),i,mode);
+            assert.deepEqual(api.toColumns(api.print(next)),BM4[fn](api.parseMatrix(m),i),m);
+        }
+    }
+    for(let n=2;n<=8;n++) {
+        for(const [path,base] of [['222','α_{ω}'],['222 33',overBeta('β_{2}')]]) {
+            const m='0 111 '+path+' 32'.repeat(n-1)+' '+path;
+            assert.equal(checkText(api,m),insideAlpha(base+'^{'+n+'}'));
+        }
+        const prefix='0 111 221'+' 321'.repeat(n-1);
+        const endpoint='ψ_{α_{2}}(Ω_{α_{2}+1}^{'+n+'}·α_{2})';
+        const next='ψ_{α_{2}}(Ω_{α_{2}+1}^{'+(n+1)+'})';
+        const s=checkText(api,prefix+' 32');
+        assert.equal(s,insideAlpha(endpoint));
+        for(const alias of [next,'ψ_{'+next+'}('+next+')']) {
+            assert.equal(api.toBMS(insideAlpha(alias)),prefix+' 32');
+            assert.equal(api.compareProjection(s,insideAlpha(alias)),0);
+        }
+        const successor=checkText(api,prefix+' 321');
+        assert.equal(successor,insideAlpha(next+'·ω'));
+        assert.equal(api.compareProjection(s,successor),-1);
+        assert.equal(api.toBMS(insideAlpha(endpoint+'·ω')),prefix+' 32 211');
+    }
+    const largeScale='Ω_{α_{2}+1}^{Ω_{α_{2}+1}}';
+    const atThird='Ω_{α_{3}+1}';
+    const boundAtSecond='α_{ω}·α_{2}';
+    for(const [path,body] of [
+        ['221 321 421 32',largeScale+'·α_{2}'],
+        ['221 321 421 32 211',nextLevel(largeScale+'·α_{2}')],
+        ['221 321 421 321',nextLevel('Ω_{α_{2}+1}^{Ω_{α_{2}+1}+1}')],
+        ['221 331 221 331',nextLevel(atThird+'+ψ_{α_{3}}('+atThird+')')],
+        ['221 331 3',atThird+'+ψ_{α_{3}}('+atThird+'+1)'],
+        ['221 331 331',nextLevel(atThird+'·2')],
+        ['221 331 44 44','α_{4}·2'],
+        ['222 221 33','α_{ω}+ψ_{α_{3}}(α_{3})'],
+        ['222 221 332 33','α_{ω}+α_{3}'],
+        ['222 32 221 332 41 2',boundAtSecond+'+ψ_{α_{3}}(α_{ω}·α)'],
+        ['222 32 221 332 42',boundAtSecond+'+ψ_{α_{3}}('+boundAtSecond+')'],
+        ['222 32 221 332 42 332',boundAtSecond+'+α_{ω}'],
+        ['222 32 221 332 42 411',nextLevel(boundAtSecond+'·D')],
+        ['222 32 221 332 42 42',boundAtSecond+'^{2}'],
+        ['222 32 221 332 421',nextLevel('α_{ω}·Ω_{α_{2}+1}')],
+        ['222 32 221 332 43','α_{ω}·α_{3}'],
+        ['222 32 222 32 221 332 43 332','α_{ω}^{2}+'+boundAtSecond+'+ψ_{α_{3}}(α_{ω}^{2})']
+    ]) {
+        const m='0 111 '+path,s=checkText(api,m);
+        assert.equal(s,insideAlpha(body),m);
+        for(const [fn,mode] of modes)for(const i of [0,1,2,4]) {
+            const next=api.fundamental(api.readClosed(s),i,mode);
+            assert.deepEqual(api.toColumns(api.print(next)),BM4[fn](api.parseMatrix(m),i),m);
+        }
+    }
     const branch='0 111 211 311 411 31 421 521';
     const lifted=checkText(api,branch+' 62 5');
     assert.equal(lifted,'ψ(ψ_{α}(D^{D^{D}·ψ_{D}(ψ_{α_{2}}(Ω_{α_{2}·2}))}))');

@@ -3,7 +3,7 @@ import * as P from './Parameters.mjs';
 import * as Formula from './Formula.mjs';
 import {expandIndices} from './Lower.mjs';
 import {secondArgument} from './Higher.mjs';
-import {readLifted,readReturn,readLiftedFull} from './Returns.mjs';
+import {readLifted,readReturn,readLiftedFull,scopedProject} from './Returns.mjs';
 import {atStart} from './Binding.mjs';
 
 // The same mapper handles the part generated solely by finite addition
@@ -318,6 +318,10 @@ function writtenOut(x) {
             if(calls && O.same(s,O.alpha)) {
                 const h=first(u.argument);
                 if(!h || !(h.kind==='factor' && O.same(h.base,P.D) || h.kind==='projection'))return false;
+                if(h.kind==='projection' && O.same(h.subscript,O.first(3))) {
+                    const v=first(h.argument);
+                    if(v?.kind!=='factor' || !O.same(v.base,O.boundary(h.subscript,2)) || !O.isOne(v.exponent))return false;
+                }
                 if(h.kind==='projection' && (O.same(h.subscript,P.second) || O.same(h.subscript,P.self))) {
                     const v=first(h.argument);
                     const b=O.same(h.subscript,P.second) ? P.edge : P.self;
@@ -342,9 +346,11 @@ export function readFull(text) {
     }
 }
 
+export const parseBound=text=>Formula.parse(text,{project:scopedProject});
+
 export function readValue(text) {
     const full=readFull(text);
     if(full)return full;
-    const x=Formula.parse(text);
+    const x=parseBound(text);
     return x===O.upper ? x : terms(x,principal);
 }
