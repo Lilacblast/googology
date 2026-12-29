@@ -3,6 +3,7 @@ import * as P from './Parameters.mjs';
 import * as Formula from './Formula.mjs';
 import {expandIndices} from './Lower.mjs';
 import {secondArgument} from './Higher.mjs';
+import {readLifted,readReturn,readLiftedFull} from './Returns.mjs';
 import {atStart} from './Binding.mjs';
 
 // The same mapper handles the part generated solely by finite addition
@@ -112,9 +113,11 @@ function exponentTerm(x) {
     if(O.compare(x,P.D)<0)return regular(x);
     if(O.compare(x,beforeSecond)<0)
         return P.factor(P.D,terms(O.difference(P.D,O.log(x)),exponentTerm));
-    if(O.same(x,P.second))return beforeSecond;
+    if(O.same(x,P.second) || O.same(x,beforeSecond))return beforeSecond;
     if(O.compare(x,P.self)<0)return regular(x);
     const body=secondArgument(x);
+    if(body && O.compare(body,O.point(2,O.omega))>=0 &&
+       x.kind==='projection' && O.same(x.subscript,P.second))return atAlpha(body).argument;
     if(body && O.compare(body,P.edge)>=0)
         return P.call(P.second,series(body,P.edge));
     return unsupported();
@@ -209,13 +212,37 @@ function atAlpha(t) {
     return P.call(O.alpha,P.sum([O.multiple(main,O.coefficient(O.terms(t)[0])),terms(tail,regular)]));
 }
 
-function principal(x) {
+function ordinary(x) {
     if(x.kind==='power') {
         const v=arithmetic(x,P.call);
         if(v)return v;
     }
     if(O.compare(x,firstSelf)<0)return enumeration(x);
     return regular(x);
+}
+
+function withReturns(x) {
+    const opened=readReturn(x,ordinary,
+        e=>terms(e,t=>P.power(readExponent(O.log(t)))),
+        rest=>terms(rest,regular));
+    return opened ?? ordinary(x);
+}
+
+function principal(x) {
+    // A complete Ω enumeration already resolves its own indices. Taking
+    // a point out of that enumeration would also move its local binders.
+    if(O.compare(x,firstSelf)<0)return ordinary(x);
+    try {
+        const lifted=readLifted(x,withReturns);
+        if(lifted)return lifted;
+    } catch(e) {
+        if(!(e instanceof SyntaxError || e instanceof RangeError || e instanceof TypeError))throw e;
+    }
+    try {return withReturns(x);}
+    catch(e) {
+        if(!(e instanceof SyntaxError || e instanceof RangeError || e instanceof TypeError))throw e;
+        return ordinary(x);
+    }
 }
 
 function diagonal(x) {
@@ -268,7 +295,8 @@ function writtenOut(x) {
 
 export function readFull(text) {
     try {
-        const v=P.readExplicit(text);
+        const v=readLiftedFull(text,writtenOut);
+        if(!v)return;
         const d=diagonal(v);
         if(d)return d;
         if(writtenOut(v))return v;

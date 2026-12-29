@@ -126,6 +126,49 @@ function checkText(api,m) {
 for(const api of [Q,bundled]) {
     assert.equal(api.version,version);
     assert.ok(!('readLegacy' in api));
+    for(const [prefix,head] of [['22','α_{2}'],['221','Ω_{α+2}'],['222','α_{ω}']]) {
+        const m='0 111 '+prefix+' 21 111';
+        const spell=i=>'ψ(ψ_{α}('+head+'+Ω'+(i?'_{'+i+'}':'')+'))';
+        const top=api.fromBMS(m);
+        assert.equal(checkText(api,m),spell('ω'));
+        for(const n of [0,1,2,3,11,38]) {
+            const s=spell(n ? n+1 : '');
+            const v=api.fundamental(top,n);
+            assert.equal(api.print(v),s);
+            assert.deepEqual(api.toColumns(s),BM4.FS(api.parseMatrix(m),n));
+            assert.equal(api.compareProjection(s,spell('ω')),-1);
+        }
+    }
+    assert.equal(api.toProjection('0 111 22 21 11 221 33 32'),'ψ(ψ_{α}(α_{2}+Ω_{2}))');
+    assert.equal(api.toProjection('0 111 21 11 221 32'),'ψ(Ω_{ω}·Ω_{2})');
+    const reopened='0 111 222 211';
+    const spelling='ψ(ψ_{α}(α_{ω}+ψ_{α_{2}}(α_{ω})·ω))';
+    assert.equal(checkText(api,reopened),spelling);
+    assert.equal(api.toBMS('ψ(ψα(α(ω)+ψ_α_2(α(ω))*ω))'),reopened);
+    assert.equal(api.toBMS('ψ(ψ_α(α_ω+ψ_{α₂}(α_ω+1)))'),reopened);
+    assert.equal(api.compareProjection(spelling,checkText(api,'0 111 222 221 332 3')),-1);
+    for(const n of [0,1,2,4,13]) {
+        const fs=api.fundamental(api.fromBMS(reopened),n);
+        const part=n ? '+ψ_{α_{2}}(α_{ω})'+(n===1 ? '' : '·'+n) : '';
+        const s='ψ(ψ_{α}(α_{ω}'+part+'))';
+        assert.equal(api.print(fs),s);
+        assert.deepEqual(api.toColumns(s),BM4.FS(api.parseMatrix(reopened),n));
+    }
+    const branch='0 111 211 311 411 31 421 521';
+    const lifted=checkText(api,branch+' 62 5');
+    assert.equal(lifted,'ψ(ψ_{α}(D^{D^{D}·ψ_{D}(ψ_{α_{2}}(Ω_{α_{2}·2}))}))');
+    let previous=checkText(api,branch+' 62');
+    for(const tail of [' 62 5',' 621',' 621 721']) {
+        const m=branch+tail,s=checkText(api,m);
+        assert.ok(s.includes('ψ_{D}(ψ_{α_{2}}('));
+        assert.equal(api.compareProjection(previous,s),-1);
+        assert.equal(oldCompare(oldParse(previous),oldParse(s)),-1);
+        for(const [fn,mode] of modes)for(const i of [0,1,2,4]) {
+            const x=api.fundamental(api.readClosed(s),i,mode);
+            assert.deepEqual(api.toColumns(api.print(x)),BM4[fn](api.parseMatrix(m),i));
+        }
+        previous=s;
+    }
     const chain=['',' 2',' 211',' 211 311',' 211 321',' 221',' 3',' 33',' 331']
         .map(t=>checkText(api,'0 111 221'+t));
     for(let i=1;i<chain.length;i++) {
@@ -145,25 +188,32 @@ for(const api of [Q,bundled]) {
         assert.equal(api.print(api.fundamental(diag,n)),'ψ(ψ_{α}(Ω_{'+sub+'+2}))');
         assert.equal(api.print(api.fundamental(indexLimit,n)),'ψ(ψ_{α}(Ω_{α+'+(n+2)+'}))');
     }
-    for(const [tail,argument,old] of [
+    for(const [tail,inner,point] of [
         ['211','D·ω','Ω_{ω}'],
         ['211 311','D·ω^{2}','Ω_{ω^{2}}'],
         ['211 311 411','D^{2}·ω','I_{ω}'],
-        ['211 311 411 511','D^{D^{D}}·ω','ψ_{α}(D^{D^{D}}·ω)'],
-        ['211 311 411 511 611','D^{D^{D^{D}}}·ω','ψ_{α}(D^{D^{D^{D}}}·ω)']
+        ['211 311 411 511','D^{D^{D}}·ω'],
+        ['211 311 411 511 611','D^{D^{D^{D}}}·ω']
     ]) {
-        const s='0 111 221 '+tail;
+        const direct='0 111 221 '+tail;
         const spell=u=>'ψ(ψ_{α}(Ω_{α+2}+'+u+'))';
-        assert.equal(api.toBMS(spell(argument)),s);
-        assert.equal(api.toBMS(spell(old)),s);
-        assert.equal(api.compareProjection(spell(argument),api.toProjection(s)),0);
-        assert.equal(api.compareProjection(spell(old),api.toProjection(s)),0);
-        const a=api.readClosed(spell(argument)),b=api.readClosed(spell(old));
+        const written='ψ_{α}('+inner+')';
+        const m=point ? ['0 111 221 21 111',...tail.split(' ').slice(0,-1)].join(' ') : direct;
+        assert.equal(api.toBMS(spell(inner)),direct);
+        assert.equal(api.compareProjection(spell(inner),api.toProjection(direct)),0);
+        if(point) {
+            assert.equal(api.toProjection(m),spell(point));
+            assert.equal(api.toBMS(spell(point)),m);
+            assert.equal(api.compareProjection(spell(point),spell(inner)),-1);
+        }
+        assert.equal(api.toBMS(spell(written)),m);
+        assert.equal(api.compareProjection(spell(written),api.toProjection(m)),0);
+        const a=api.readClosed(spell(written)),b=api.fromBMS(m);
         assert.equal(api.compare(a,b),0);
         for(const [fn,mode] of modes)for(const i of [0,1,2]) {
             const step=api.fundamental(a,i,mode);
             assert.equal(api.compare(step,api.fundamental(b,i,mode)),0);
-            assert.deepEqual(api.toColumns(step),BM4[fn](api.parseMatrix(s),i));
+            assert.deepEqual(api.toColumns(step),BM4[fn](api.parseMatrix(m),i));
         }
     }
     for(const [path,argument] of [
@@ -242,8 +292,11 @@ for(const api of [Q,bundled]) {
     for(const [suffix,index] of [['33','3'],['331','ω']]) {
         const m='0 111 221 111 22 '+suffix+' 411';
         const text='ψ(ψ_{α}(Ω_{α+2})+ψ_{α}(ψ_{Ω_{α+2}}(Ω_{α+'+index+'}·Ω_{ω})))';
-        assert.equal(api.toProjection(m),text);
+        const lifted='0 111 221 111 22 '+suffix+' 41 111';
+        assert.equal(api.toProjection(lifted),text);
+        assert.equal(api.toBMS(text),lifted);
         assert.equal(api.toBMS(text.replace('·Ω_{ω}','·D')),m);
+        assert.equal(api.compareProjection(text,checkText(api,m)),-1);
     }
     for(const [s,text] of named) {
         const a=api.parseMatrix(s),x=api.fromBMS(s),m=api.printMatrix(a,'matrix');

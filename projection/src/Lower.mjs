@@ -73,6 +73,31 @@ function structure(nodes) {
     }
 }
 
+// At a return inside an Ω index the surrounding α is already bound.
+// A further completed digit uses the next α and its own boundary. A
+// free Ω point, even D itself, still refers to the outer enumeration.
+function inIndex(t, point, reading = false) {
+    const boundary = O.boundary(point, 1);
+    const rename = (v, from, to, left, right) => O.mapArithmetic(v, x =>
+        O.same(x, from) ? to : O.same(x, left) ? right : x);
+    return O.mapArithmetic(t, x => {
+        if (reading) {
+            if (x.kind !== "projection" || !O.same(x.subscript, point)) return x;
+            const y = x.argument;
+            if (y.kind !== "point" || y.level !== 1) return x;
+            const i = rename(y.index, point, O.alpha, boundary, edge);
+            return i === y.index ? x : O.point(1, i);
+        }
+        if (x.kind !== "point" || x.level !== 1) return x;
+        const i = x.index, head = O.terms(i)[0];
+        if (!head || O.compare(head, O.alpha) < 0 || O.same(O.unit(head), edge)) return x;
+        if (O.compare(O.difference(O.alpha, i), O.alpha) < 0) return x;
+        const moved = rename(i, O.alpha, point, edge, boundary);
+        if (moved === i) return x;
+        return O.project(point, O.point(1, moved));
+    });
+}
+
 export function lowForward(nodes) {
     structure(nodes);
     // A return into a digit stops within one occurrence. Right coefficients
@@ -125,6 +150,7 @@ export function lowForward(nodes) {
         // An unfinished return in an index denotes the bound α. Number
         // its successors from that occurrence, before arithmetic can absorb it.
         x.base = x.chain ? v : x.scope?.base;
+        x.bound = x.chain ? after(x.scope?.bound ?? O.alpha, 2) : x.scope?.bound;
         const loc = location(v, x.base);
         const s = O.point(1, O.successor(loc));
         let a = O.zero;
@@ -136,6 +162,7 @@ export function lowForward(nodes) {
                 if (k.copies > 1n) a = O.add(a, O.times(y.x, O.natural(k.copies - 1n)));
             } else a = O.add(a, repeat(k, y.x, end));
         }
+        if (x.chain && !O.isZero(a)) a = inIndex(a, x.bound);
         const r = { a, s, v, x: O.project(s, a) };
         if (!end) x.val = r;
         return r;
@@ -224,17 +251,17 @@ export function expandIndices(value) {
         result.push(o);
         return o;
     }
-    function lower(a, x, cut) {
+    function lower(a, x, cut, closed) {
         if (O.isZero(x)) return;
         const xs = O.terms(x);
         let carried = O.zero;
         for (let i = 0; i < xs.length; i++) {
             let k = xs[i], n = O.coefficient(k), t = O.unit(k);
-            if (a.scope?.base && O.same(t, edge)) {
+            if (a.scope?.base && !closed && O.same(t, edge)) {
                 write(a, O.successor(a.scope.base), O.zero, true, cut(O.add(carried, edge)), n);
             } else if (O.compare(t, edge) >= 0) {
                 lower(emit(a, a.scope, 1, a.v, a.step, n), removeEdge(t),
-                    (y) => cut(O.add(carried, O.omegaPower(O.add(edge, y)))));
+                    (y) => cut(O.add(carried, O.omegaPower(O.add(edge, y)))), closed && i === xs.length - 1);
             } else {
                 const { v, body } = understand(t), d = cut(O.add(carried, edge));
                 if (O.same(v, O.alpha)) {
@@ -261,19 +288,25 @@ export function expandIndices(value) {
     }
     // An increment is ω^(1 + Σ ω^u). Each u is the forest under one digit.
     function digits(a) {
-        let e = O.log(a.step);
+        let e = O.log(a.step), closed = false;
         const [high, rest] = split(e, edge);
         if (!O.isZero(high) && !O.isZero(rest) && O.compare(rest, O.omega) < 0) {
             let tail = O.log(O.unit(O.terms(high).at(-1)));
             while (!O.isZero(tail) && O.compare(O.unit(O.terms(tail).at(-1)), edge) >= 0) {
                 tail = removeEdge(O.unit(O.terms(tail).at(-1)));
             }
-            if (O.isZero(tail)) e = O.predecessor(e);
+            if (O.isZero(tail)) {
+                // The successor closes a digit at the bound. Without it the
+                // same D is the free Ω point of the enclosing enumeration.
+                closed = true;
+                e = O.predecessor(e);
+            }
         } else e = O.difference(O.one, e);
         let prefix = O.zero;
+        const last = O.terms(high).at(-1);
         for (let term of O.terms(e)) {
             const x = O.unit(term), n = O.coefficient(term);
-            lower(emit(a, a.scope, 1, a.v, a.step, n), O.log(x), (y) => O.omegaPower(O.add(prefix, O.omegaPower(y))));
+            lower(emit(a, a.scope, 1, a.v, a.step, n), O.log(x), (y) => O.omegaPower(O.add(prefix, O.omegaPower(y))), closed && term === last);
             prefix = O.add(prefix, term);
         }
     }
@@ -303,6 +336,7 @@ export function expandIndices(value) {
             body = O.zero;
         }
         const o = emit(p, a.scope, a.marker, v, a.step, copies);
+        o.bound = self ? after(a.scope?.bound ?? O.alpha, 2) : a.scope?.bound;
         if (self) o.base = v;
         else if (p?.base && O.compare(v, p.base) >= 0) o.base = p.base;
         o.cut = cut;
@@ -311,7 +345,7 @@ export function expandIndices(value) {
             digits(o);
             o.hasBody = !O.isZero(body);
         } else if (!O.isZero(v) && !O.isOne(a.step)) pending.push([o, result.length]);
-        list(o, body);
+        list(o, self ? inIndex(body, o.bound, true) : body);
     }
     function visibleBound({ v, scope }) {
         return O.point(1, O.successor(location(v, scope?.base)));

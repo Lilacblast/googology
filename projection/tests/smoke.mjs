@@ -14,8 +14,11 @@ runInNewContext(worker,{self});
 assert.equal(notation.debug.version,source.version);
 assert.equal(api.version,source.version);
 const {from_display:parse,plain:print}=notation.display;
-const examples=['∅','0','0 1','0 11','0 111','0 111 22','0 111 221','0 111 221 211',
-    '0 111 221 211 311','0 111 221 211 321','0 111 221 3','0 111 222','0 1111'];
+const examples=['∅','0','0 1','0 11','0 111','0 111 21 11 221 32',
+    '0 111 211 311 411 31 421 521 62 5','0 111 211 311 411 31 421 521 621',
+    '0 111 211 311 411 31 421 521 621 721','0 111 22','0 111 22 21 11 221 33 32',
+    '0 111 22 21 111','0 111 221','0 111 221 21 111','0 111 221 211',
+    '0 111 221 211 311','0 111 221 211 321','0 111 221 3','0 111 222','0 111 222 21 111','0 111 222 211','0 111 222 211 311','0 111 222 211 321','0 1111'];
 let previous;
 for(const matrix of examples) {
     const text=source.toProjection(matrix);

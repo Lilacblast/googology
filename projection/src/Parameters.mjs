@@ -87,11 +87,12 @@ export function sum(terms) {
 
 // Only the exponent is read recursively. In particular the base is
 // a regular point, never a reference to an entry in an external table.
-export function explicit(value) {
+export function explicit(value,slot,replacement) {
     const out=[],todo=[value];
     while(todo.length) {
         const x=todo.pop();
-        if(typeof x==='string')out.push(x);
+        if(x===slot)out.push(print(replacement));
+        else if(typeof x==='string')out.push(x);
         else if(x.kind==='sum') {
             for(let i=x.terms.length-1;i>=0;i--) {
                 todo.push(x.terms[i]);
@@ -111,18 +112,19 @@ export function explicit(value) {
 }
 
 function invalid() {throw new SyntaxError('此式需要先展开投影简写');}
-const literalOps={
-    sum:xs=>sum(xs.map(plain)),
-    project:(s,a)=>call(s,plain(a)),
-    power:(b,e)=>O.isOmega(b) ? power(plain(e)) : invalid(),
+const literalOps=leaf=>({
+    sum:xs=>sum(xs.map(x=>leaf(plain(x)))),
+    project:(s,a)=>call(s,leaf(plain(a))),
+    power:(b,e)=>O.isOmega(b) ? power(leaf(plain(e))) : invalid(),
     times:(a,b)=>{
-        if(b.kind==='number')return O.multiple(O.unit(plain(a)),O.coefficient(a)*BigInt(b.value));
+        if(b.kind==='number')return O.multiple(O.unit(leaf(plain(a))),O.coefficient(a)*BigInt(b.value));
         if(a.kind!=='point')return invalid();
         if(O.isOmega(b))return factor(a,O.one);
         if(b.kind==='factor' && O.isOne(b.base))return factor(a,b.exponent);
         return invalid();
     }
-};
-export function readExplicit(input) {
-    return plain(parse(input,literalOps));
+});
+const ops=literalOps(x=>x);
+export function readExplicit(input,leaf) {
+    return plain(parse(input,leaf ? literalOps(leaf) : ops));
 }

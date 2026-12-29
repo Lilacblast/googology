@@ -72,13 +72,16 @@ function component(x) {
     return call(point,sum([start,body()]));
 }
 
-export function parameters(t) {
+export const parameters=t=>evaluate(t,false);
+export const powers=t=>evaluate(t,true);
+
+function evaluate(t,asPowers) {
     if(isTop(t))return O.upper;
     const nodes=occurrences(t);
     for(const x of nodes) {
         const p=x.parent;
         const outer=p?.role==='ordinary';
-        x.role=inGroup(p?.layer,x.point,outer);
+        x.role=asPowers && !p ? 'power' : inGroup(p?.layer,x.point,outer);
         x.raised=p?.role===self && !p.layer && same(x.point,nextSelf);
         x.inside=x.role!=='ordinary';
         if(x.role!=='ordinary' || same(x.point,O.alpha))x.layer=group(x.role,x.kids[0]?.point);
@@ -144,7 +147,10 @@ function member(x,layer,outer) {
 
 // The inverse is needed only for editing and expansion. Comparing two
 // values never calls it. The exponent of a coefficient is read once.
-export function fromParameters(value) {
+export const fromParameters=value=>decode(value,false);
+export const fromPowers=value=>decode(value,true);
+
+function decode(value,asPowers) {
     if(isTop(value))return O.upper;
     const roots=[],work=[];
     function push(t,parent,layer,outer) {
@@ -154,7 +160,8 @@ export function fromParameters(value) {
             work.push({...x,parent,n:O.coefficient(parts[i])});
         }
     }
-    push(value);
+    if(asPowers)push(value,{point:O.Omega,args:roots},D,true);
+    else push(value);
     while(work.length) {
         const x=work.pop(),{point:s,role,parent}=x;
         if(x.args) {

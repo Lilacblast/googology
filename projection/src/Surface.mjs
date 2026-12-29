@@ -8,6 +8,7 @@ import {lowForward,lowInverse} from './Lower.mjs';
 import {forward,inverse} from './Higher.mjs';
 import {parameters,fromParameters} from './Arguments.mjs';
 import {explicit,compare as compareValues} from './Parameters.mjs';
+import {liftedContext,writeLifted,liftedLeaf,writeReturn} from './Returns.mjs';
 import {readValue,arithmetic} from './Reading.mjs';
 
 const firstReturn=O.project(O.Omega,O.project(O.alpha,O.point(2,O.natural(2))));
@@ -188,7 +189,34 @@ function opensSecond(term) {
     return false;
 }
 
+function checked(expected,build) {
+    try {
+        const text=build();
+        if(text && !compareValues(readValue(text),expected))return text;
+    } catch(e) {
+        if(!(e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError))throw e;
+    }
+}
+
 function candidateText(term,expected) {
+    const lift=liftedContext(term);
+    if(lift) {
+        const {stem,index,follow}=lift;
+        const lifted=checked(expected,()=>{
+            const x=writeLifted(Formula.parse(print(stem)),index,follow && Formula.parse(print(follow)));
+            return x && Formula.print(x);
+        }) ?? checked(expected,()=>{
+            if(!index)return;
+            const value=parameters(stem),slot=liftedLeaf(value);
+            return slot && explicit(value,slot,O.point(1,index));
+        });
+        if(lifted)return lifted;
+    }
+    const opened=checked(expected,()=>{
+        const x=writeReturn(term,u=>Formula.parse(print(u)));
+        return x && Formula.printFactors(x);
+    });
+    if(opened)return opened;
     const readings=finalReadings(term);
     let text;
     if(opensSecond(term))try {
