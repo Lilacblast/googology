@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
+import api from '../translator/BMS_projection.js';
+import * as source from '../translator/Translator.mjs';
+
+const read=name=>readFile(new URL(name,import.meta.url),'utf8');
+let notation,reply;
+runInNewContext(await read('../Projection.import.js'),{register_notation:n=>notation=n});
+const page=await read('../translator/BMS_projection.html');
+const worker=JSON.parse(page.match(/^const workerSource=(.*);\r?$/m)[1]);
+const self={postMessage:value=>{reply=value;}};
+runInNewContext(worker,{self});
+assert.equal(notation.debug.version,source.version);
+assert.equal(api.version,source.version);
+const {from_display:parse,plain:print}=notation.display;
+const examples=['∅','0','0 1','0 11','0 111','0 111 22','0 111 221','0 111 221 211',
+    '0 111 221 211 311','0 111 221 211 321','0 111 221 3','0 111 222','0 1111'];
+let previous;
+for(const matrix of examples) {
+    const text=source.toProjection(matrix);
+    assert.equal(api.toProjection(matrix),text);
+    assert.equal(api.toBMS(text),matrix);
+    assert.equal(print(parse(text)),text);
+    self.onmessage({data:{from:'bms',input:matrix}});
+    assert.equal(reply.projection,text);
+    self.onmessage({data:{from:'projection',input:text}});
+    assert.equal(reply.bms,matrix);
+    if(previous)assert.equal(api.compareProjection(previous,text),-1);
+    previous=text;
+    for(const [mode,step] of [['normal','FS'],['short','FS_short'],['alter','FS_alter']]) {
+        for(const n of [0,1,2,4]) {
+            const next=api.fundamental(api.fromBMS(matrix),n,mode);
+            assert.equal(print(notation[step](parse(text),n)),api.print(next));
+            if(matrix!=='∅')assert.equal(api.compareProjection(api.print(next),text),-1);
+        }
+    }
+}
+console.log('Verified the importer, page worker and translator v'+source.version);

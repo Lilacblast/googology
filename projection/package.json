@@ -1,0 +1,13 @@
+{
+  "name": "googology-projection",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs && node translator/build.mjs",
+    "test": "node tests/smoke.mjs",
+    "test:host": "node check.mjs",
+    "test:bms": "node translator/check-translation.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}

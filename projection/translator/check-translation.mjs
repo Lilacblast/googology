@@ -1,0 +1,510 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {build} from 'esbuild';
+import {hostFile} from '../tests/host-path.mjs';
+import {createRequire} from 'node:module';
+import {runInNewContext} from 'node:vm';
+import {fileURLToPath} from 'node:url';
+import * as Q from './Translator.mjs';
+import {columnsOf} from './Isomorphism.mjs';
+import * as B from './Scoped.mjs';
+import * as O from '../src/Ordinal.mjs';
+import {forward} from './Rules.mjs';
+import {lowForward,lowInverse} from './Levels.mjs';
+import {parse as oldParse,print as oldPrint} from '../src/Formula.mjs';
+import {compare as oldCompare,fundamental as oldFS} from '../src/Ordinal.mjs';
+import {literal,parseLiteral} from '../src/Literal.mjs';
+import {parameters} from '../src/Arguments.mjs';
+import {readValue} from '../src/Reading.mjs';
+import * as P from '../src/Parameters.mjs';
+import {version} from '../src/Version.mjs';
+import {verifyPrinted} from '../proof/CheckOutput.mjs';
+
+const here=s=>fileURLToPath(new URL(s,import.meta.url));
+const script=await build({
+    entryPoints:[hostFile('src/notations/BM-like/BM.ts')],
+    alias:{'@':hostFile('src')},tsconfig:hostFile('tsconfig.json'),
+    bundle:true,write:false,format:'esm',platform:'node'
+});
+const {BM4}=await import('data:text/javascript;base64,'+Buffer.from(script.outputFiles[0].contents).toString('base64'));
+
+const modes=[['FS','normal'],['FS_short','short'],['FS_alter','alter']];
+const child='0 111 22 331 43 33 441 54';
+const parent='0 111 22 331 43 331';
+const small=Q.fromBMS(child),big=Q.fromBMS(parent);
+const oldSmall=oldValue(B.decode(Q.parseMatrix(child))),oldBig=oldValue(B.decode(Q.parseMatrix(parent)));
+assert.equal(oldCompare(oldSmall.argument.argument.argument,oldBig.argument.argument.argument),-1);
+assert.equal(oldCompare(oldSmall.argument.argument,oldBig.argument.argument),1);
+assert.equal(oldCompare(oldSmall,oldBig),1);
+assert.equal(Q.compare(small,big),-1);
+assert.equal(Q.compareProjection(Q.print(small),Q.print(big)),-1);
+assert.equal(Q.compare(small,Q.fundamental(big,1)),0);
+assert.equal(Q.printMatrix(BM4.FS(Q.parseMatrix(parent),1)),child);
+assert.equal(oldCompare(oldFS(oldParse('ψ(Ω)²'),0),oldParse('ψ(Ω)')),0);
+assert.equal(Q.print(Q.fundamental(Q.fromBMS('0 11 1 21'),0)),'ψ(Ω+1)');
+
+// One offset at the first difference, two interlaced sequences at
+// the first parent where no finite shift aligns the ordinary tails.
+const shifted=Q.parseMatrix('0 11 1 21'),interlaced=Q.parseMatrix('0 11 21 11 21');
+const single=oldParse('ψ(Ω)²'),twice=oldParse('ψ(Ω²·2)');
+for(let n=0;n<=12;n++) {
+    const fromRows=a=>oldValue(B.decode(a));
+    const b=BM4.FS(shifted,n),d=BM4.FS(interlaced,n);
+    assert.equal(oldCompare(oldFS(single,n+1),fromRows(b)),0);
+    assert.equal(Q.compare(Q.fundamental(Q.fromBMS(shifted),n),Q.fromBMS(b)),0);
+    assert.equal(Q.compare(Q.fundamental(Q.fromBMS(interlaced),n),Q.fromBMS(d)),0);
+    assert.equal(d.length,4*(n+1));
+    const left=oldFS(twice,n),mid=fromRows(d),right=oldFS(twice,n+1);
+    assert.equal(oldCompare(left,fromRows(d.slice(0,-1))),0);
+    assert.equal(oldCompare(left,mid),-1);
+    assert.equal(oldCompare(mid,right),-1);
+    assert.deepEqual(Q.toColumns(oldPrint(left)),d.slice(0,-1));
+    assert.deepEqual(Q.toColumns(oldPrint(right)).slice(0,d.length),d);
+}
+
+// Longer examples can come earlier in the order than the shortest pair.
+const early='0 111 211 31 211 31 21 321 421 52';
+const beforeM='0 111 211 311 31 211';
+for(const [top,n,down] of [[early+' 4',0,early],[beforeM,1,'0 111 211 311 31 21 321 421 521 52']]){
+    const a=Q.parseMatrix(top),z=Q.parseMatrix(down);
+    assert.equal(Q.printMatrix(BM4.FS(a,n)),down);
+    const smaller=oldValue(B.decode(z)),larger=oldValue(B.decode(a));
+    assert.equal(Q.printMatrix(lowInverse(smaller)),down);
+    assert.equal(Q.printMatrix(lowInverse(larger)),top);
+    assert.equal(oldCompare(smaller,larger),1);
+    const x=Q.fromBMS(a),y=Q.fromBMS(z);
+    assert.equal(Q.compare(Q.fundamental(x,n),y),0);
+    assert.equal(Q.compare(y,x),-1);
+    assert.equal(Q.compare(x,big),-1);
+    assert.equal(oldCompare(oldParse(Q.print(y)),oldParse(Q.print(x))),-1);
+    assert.equal(Q.toBMS(oldPrint(smaller)),down);
+    assert.equal(Q.toBMS(oldPrint(larger)),top);
+}
+
+const named=[
+    ['∅','0'],['0','1'],['0 1','ω'],['0 1 1','ω²'],['0 11','ψ(Ω)'],
+    ['0 11 1','ψ(Ω+1)'],['0 11 1 21','ψ(Ω)²'],['0 11 22','ψ(Ω₂)'],
+    ['0 111','ψ(Ω_ω)'],['0 111 211','ψ(Ω_{ω²})'],['0 111 211','ψ(ψ_α(D·ω²))'],['0 111 211 31 2','ψ(I)'],
+    ['0 111 211 311','ψ(I_ω)'],['0 111 211 311 31 2','ψ(M)'],
+    ['0 111 22','ψ(ψ_α(α₂))'],['0 111 221','ψ(ψ_α(Ω_{α+2}))'],
+    ['0 111 221 2','ψ(ψ_α(Ω_{α+2}+1))'],['0 111 221 2','ψ(ψ_α(Ω_{α+2})·ω)'],
+    ['0 111 221 3','ψ(ψ_α(Ω_{α+ω}))'],['0 111 221 211','ψ(ψ_α(Ω_{α+2}·ω))'],
+    ['0 111 221 211','ψ(ψ_α(ψ_{α₂}(Ω_{α₂+1}+1)))'],['0 111 221 3','ψ(ψ_α(ψ_{α₂}(Ω_{α₂+1}·ω)))'],
+    ['0 111 222','ψ(ψ_α(α_ω))'],['0 111 222 333','ψ(ψ_α(ψ_β(β_ω)))'],
+    ['0 111 211 31 211 31 2','ψ(ψ_I(I²))'],['0 111 211 31 211 31 2','ψ(ψ_α(D·α²))'],
+    ['0 111 211 31 211 31 2','ψ(Ω_{I²})'],[beforeM,'ψ(ψ_α(D^α·ω))'],
+    [early+' 4','ψ(ψ_α(D·α²+D·α))'],[early,'ψ(ψ_α(D·α²+D·ψ_α(D·α²+D)))'],
+    ['0 111 211 31 31 111 211 31 31','ψ(ψ_α(D·α^{ψ_α(D·α^Ω)}))'],
+    ['0 111 211 31 421 521 62','ψ(ψ_α(D·ψ_D(Ω_D)))'],
+    ['0 111 21 11 221 31 31','ψ(Ω_ω·Ω²)'],
+    ['0 111 22 3 111 22 211','ψ(ψ_α(ψ_{Ω_{α+2}}(Ω_{α+2}·ω))+ψ_α(ψ_{Ω_{α+2}}(Ω_{α+2}+1)))'],
+    ['0 111 222 331 22 33 4','ψ(ψ_α(ψ_β(ψ_{α_{β+2}}(α_{β+2}))+ψ_{Ω_{α+2}}(Ω_{α+2}·ω)))'],
+    ['0 1111','ψ(ω-P)'],[parent,Q.print(big)],[child,Q.print(small)]
+];
+const bundled=createRequire(import.meta.url)('./BMS_projection.js');
+const page=await readFile(here('BMS_projection.html'),'utf8');
+assert.ok(page.includes('<title>BMS 与投影互译 v'+version+'</title>'));
+const workerSource=JSON.parse(page.match(/^const workerSource=(.*);\r?$/m)[1]);
+let reply;
+const self={postMessage(x){reply=x;}};
+runInNewContext(workerSource,{self});
+for(const m of ['0 1111','0 111 221 211','0 111 221 211 311','0 111 221 211 321','0 111 221 3']) {
+    self.onmessage({data:{input:m,from:'bms'}});
+    assert.equal(reply.projection,Q.toProjection(m));
+    assert.ok(reply.html && reply.latex);
+    self.onmessage({data:{input:reply.projection,from:'projection'}});
+    assert.equal(reply.bms,m);
+}
+function checkText(api,m) {
+    const text=api.toProjection(m),v=parameters(Q.fromBMS(m)),full=P.explicit(v);
+    assert.equal(api.toBMS(text),m);
+    assert.equal(api.toBMS(full),m);
+    assert.equal(P.compare(readValue(text),v),0,text);
+    assert.equal(api.compareProjection(text,full),0,text);
+    return text;
+}
+for(const api of [Q,bundled]) {
+    assert.equal(api.version,version);
+    assert.ok(!('readLegacy' in api));
+    const chain=['',' 2',' 211',' 211 311',' 211 321',' 221',' 3',' 33',' 331']
+        .map(t=>checkText(api,'0 111 221'+t));
+    for(let i=1;i<chain.length;i++) {
+        const a=chain[i-1],b=chain[i];
+        assert.equal(api.compare(a,b),-1,a+' < '+b);
+        assert.equal(api.compareProjection(a,b),-1,a+' < '+b);
+        assert.equal(api.compareProjection(b,a),1);
+    }
+    assert.equal(api.compareProjection('ψ(ψ_α(Ω_{α+2}·D·ω))','ψ(ψ_α(Ω_{α+2}²·ω))'),-1);
+    assert.equal(api.compareProjection('ψ(ψ_α(Ω_{α+2}·ω))','ψ(ψ_α(ψ_{α₂}(Ω_{α₂+1}+1)))'),0);
+    assert.equal(api.compareProjection('ψ(ψ_α(Ω_{α+2}·ω))','ψ(ψ_α(Ω_{α+ω}))'),-1);
+    assert.equal(api.compareProjection('ψ(ψ_α(Ω_{α+2}·2))','ψ(ψ_α(Ω_{α+3}))'),0);
+    assert.equal(api.compareProjection('ψ(ψ_α(ψ_{α₂}(Ω_{α₂+1})·2))','ψ(ψ_α(Ω_{α+3}))'),0);
+    const diag=api.fromBMS('0 111 222'),indexLimit=api.fromBMS('0 111 221 3');
+    for(let n=1;n<=16;n++) {
+        const sub=n===1 ? 'α' : 'α_{'+n+'}';
+        assert.equal(api.print(api.fundamental(diag,n)),'ψ(ψ_{α}(Ω_{'+sub+'+2}))');
+        assert.equal(api.print(api.fundamental(indexLimit,n)),'ψ(ψ_{α}(Ω_{α+'+(n+2)+'}))');
+    }
+    for(const [tail,argument,old] of [
+        ['211','D·ω','Ω_{ω}'],
+        ['211 311','D·ω^{2}','Ω_{ω^{2}}'],
+        ['211 311 411','D^{2}·ω','I_{ω}'],
+        ['211 311 411 511','D^{D^{D}}·ω','ψ_{α}(D^{D^{D}}·ω)'],
+        ['211 311 411 511 611','D^{D^{D^{D}}}·ω','ψ_{α}(D^{D^{D^{D}}}·ω)']
+    ]) {
+        const s='0 111 221 '+tail;
+        const spell=u=>'ψ(ψ_{α}(Ω_{α+2}+'+u+'))';
+        assert.equal(api.toBMS(spell(argument)),s);
+        assert.equal(api.toBMS(spell(old)),s);
+        assert.equal(api.compareProjection(spell(argument),api.toProjection(s)),0);
+        assert.equal(api.compareProjection(spell(old),api.toProjection(s)),0);
+        const a=api.readClosed(spell(argument)),b=api.readClosed(spell(old));
+        assert.equal(api.compare(a,b),0);
+        for(const [fn,mode] of modes)for(const i of [0,1,2]) {
+            const step=api.fundamental(a,i,mode);
+            assert.equal(api.compare(step,api.fundamental(b,i,mode)),0);
+            assert.deepEqual(api.toColumns(step),BM4[fn](api.parseMatrix(s),i));
+        }
+    }
+    for(const [path,argument] of [
+        ['22 211','α_{2}·ω'],
+        ['22 211 311','α_{2}·D·ω'],
+        ['22 311','ψ_{α_{2}}(α_{2}·D)·ω'],
+        ['22 211 32 311','α_{2}^{D}·ω'],
+        ['22 33 211 311','ψ_{Ω_{α+2}}(Ω_{α+2}·ω^{ψ_{Ω_{α+3}}(Ω_{α+3})}+ω^{D}+1)'],
+        ['221','Ω_{α+2}'],
+        ['221 3','Ω_{α+ω}'],
+        ['221 3 3','Ω_{α+ω^{2}}'],
+        ['221 211','Ω_{α+2}·ω'],
+        ['221 211 211','Ω_{α+2}·ω^{2}'],
+        ['221 211 311','Ω_{α+2}·D·ω'],
+        ['221 211 311 411 511','Ω_{α+2}·D^{D^{D^{D}}}·ω'],
+        ['221 211 321','Ω_{α+2}^{2}·ω'],
+        ['221 211 321 211 321','Ω_{α+2}^{3}·ω'],
+        ['221 211 321 311','Ω_{α+2}^{D}·ω'],
+        ['221 221','Ω_{α+3}'],
+        ['221 221 211','Ω_{α+3}·ω'],
+        ['221 311','Ω_{D}·ω'],
+        ['221 321','I_{α+1}·ω'],
+        ['221 321 211','I_{α+1}·ω^{2}'],
+        ['221 321 221 321','I_{α+2}·ω'],
+        ['221 321 421','M_{α+1}·ω'],
+        ['222 311','α_{ω}·D·ω'],
+        ['222 321 321','α_{ω}·Ω_{α+2}^{2}']
+    ]) {
+        const m='0 111 '+path,s='ψ(ψ_{α}('+argument+'))';
+        assert.equal(checkText(api,m),s,m);
+        assert.equal(api.toBMS(s),m);
+    }
+    for(const [path,argument] of [
+        ['22 331 44 211 311','ψ_{α_{2}}(α_{4})·D·ω'],
+        ['22 22 211 32 311','ψ_{α_{2}}(α_{2}·2)·ψ_{α_{2}}(α_{2})^{D}·ω'],
+        ['221 331 211 311','ψ_{α_{2}}(Ω_{α_{2}+2})·D·ω'],
+        ['221 211 32 43 511','Ω_{α+2}+ψ_{Ω_{α+2}}(Ω_{α+3}·D)·ω'],
+        ['221 211 32 431 511','Ω_{α+2}+ψ_{Ω_{α+2}}(Ω_{α+ω}·D)·ω'],
+        ['221 211 32 311 411','Ω_{α+2}+ψ_{α_{2}}(α_{2})·D·ω'],
+        ['221 321 221 311 421 521','Ω_{I_{α+1}·2}·ω'],
+        ['221 331 431','ψ_{α_{2}}(Ω_{α_{3}+1}^{2})·ω'],
+        ['222 211 321 311','α_{ω}+ψ_{α}(Ω_{α+2}+D)·ω'],
+        ['222 321 321','ψ_{α_{2}}(α_{ω}·Ω_{α+2}^{2})·ω'],
+        ['222 322 421 322 421','ψ_{α_{2}}(ψ_{β}(α_{β+1}·Ω_{β+1}^{2}))·ω']
+    ]) {
+        const m='0 111 '+path,s='ψ(ψ_{α}('+argument+'))';
+        checkText(api,m);
+        assert.equal(api.toBMS(s),m);
+    }
+    for(const [start,head] of [['221','Ω_{α+2}'],['222','α_{ω}'],['222 322','α_{ω^{2}}']])
+    for(const n of [1,2,3,8,20]) {
+        const m='0 111 '+start+' 22'+' 32'.repeat(n)+' 311 421';
+        const s='ψ(ψ_{α}('+head+'+ψ_{α_{2}}(α_{2}·'+(n+1)+')·ψ_{α}(Ω_{α+2})·ω))';
+        checkText(api,m);
+        assert.equal(api.toBMS(s),m);
+        assert.equal(api.toBMS('ψ(ψ_α('+head+'+ψ_{Ω_{α+2}}(Ω_{α+2})^{'+(n+1)+'}·ψ_α(Ω_{α+2})))'),m);
+    }
+    for(const [suffix,exponent] of [['41','Ω'],['411 521','ψ_{α}(Ω_{α+2})'],['411 411','Ω_{ω}^{2}']]) {
+        const m='0 111 221 22 32 '+suffix+' 311 421';
+        const s='ψ(ψ_{α}(Ω_{α+2}+ψ_{α_{2}}(α_{2}·'+exponent+')·ψ_{α}(Ω_{α+2})·ω))';
+        checkText(api,m);
+        assert.equal(api.toBMS(s),m);
+    }
+    const nestedReturn='0 111 22 331 31 421 53 621';
+    checkText(api,nestedReturn);
+    const returnedText='ψ(ψ_{α}(ψ_{Ω_{α+2}}(Ω_{α+ω}+ψ_{Ω_{α+3}}(Ω_{α+ω}+ψ_{Ω_{2}}(ψ_{α}(ψ_{Ω_{α+2}}(Ω_{α+2}·Ω_{ω})))))))';
+    assert.equal(api.toBMS(returnedText),nestedReturn);
+    assert.equal(api.toBMS(returnedText.replace('Ω_{α+2}·Ω_{ω}','Ω_{α+2}·D')),nestedReturn);
+    for(const m of ['0 111 221 3 22 331','0 111 221 211 311 211','0 111 222 311 411 311'])
+        assert.equal(api.toBMS(api.toProjection(m)),m);
+    assert.equal(api.toBMS('ψ(ψ_α(ψ_{Ω_{α+2}}(Ω_{α+2}·D)))'),'0 111 22 311');
+    assert.equal(api.toBMS('ψ(ψ_α(ψ_{Ω_{α+2}}(Ω_{α+2}+α)))'),'0 111 22 211 311');
+    assert.equal(api.toProjection('0 111 211'),'ψ(Ω_{ω^{2}})');
+    assert.equal(api.toProjection('0 111 211 311'),'ψ(I_{ω})');
+    assert.equal(api.toProjection('0 111 222 311 211 322 411'),'ψ(ψ_{α}(α_{ω}·Ω_{ω})^{2})');
+    for(const [suffix,index] of [['33','3'],['331','ω']]) {
+        const m='0 111 221 111 22 '+suffix+' 411';
+        const text='ψ(ψ_{α}(Ω_{α+2})+ψ_{α}(ψ_{Ω_{α+2}}(Ω_{α+'+index+'}·Ω_{ω})))';
+        assert.equal(api.toProjection(m),text);
+        assert.equal(api.toBMS(text.replace('·Ω_{ω}','·D')),m);
+    }
+    for(const [s,text] of named) {
+        const a=api.parseMatrix(s),x=api.fromBMS(s),m=api.printMatrix(a,'matrix');
+        assert.equal(api.toBMS(text),s);
+        assert.equal(api.toBMS(x,'matrix'),m);
+        assert.deepEqual(api.toColumns(text),a);
+        assert.deepEqual(api.reconstruct(x),a);
+        assert.deepEqual(api.translate(m,'bms'),api.translate(text,'projection'));
+        assert.equal(api.toProjection(JSON.stringify(a)),api.print(x));
+        assert.equal(api.toBMS(api.toProjection(a)),s);
+        assert.equal(api.isLimit(x),BM4.is_limit(a));
+    }
+    assert.throws(()=>api.toBMS('ψ_{(2,1)}(0)'));
+    assert.throws(()=>api.toProjection('0 1111 1'),/第四行/);
+    assert.throws(()=>api.toProjection('0 2'),/父列/);
+    assert.throws(()=>api.toProjection('0 0 1'),/不标准/);
+    assert.throws(()=>api.translate('ψ(Ω)','typo'),/方向/);
+    assert.throws(()=>api.toColumns('ψ(Ω+100000000000000000000)'),/数组长度/);
+    assert.throws(()=>api.toColumns('ψ(Ω)·3000000000'),/数组长度/);
+    assert.throws(()=>api.toColumns('ω^{1000000}·100000'),/数组长度/);
+    assert.equal(api.toBMS('ψ(0+0)'),'0');
+    assert.equal(api.toProjection('0 111 211 31 211 31 2'),'ψ(ψ_{α}(D·α^{2}))');
+    for(const [top,family] of [['ψ(OFP)','Ω'],['ψ(ψ_I(I²))','OFP']]){
+        let index='Ω';
+        for(let n=0;n<=12;n++){
+            index=family+'_{'+index+'}';
+            const term=api.fundamental(api.readClosed(top),n);
+            assert.equal(api.print(term),'ψ('+index+')');
+            assert.equal(api.compare(api.readClosed(api.print(term)),term),0);
+        }
+    }
+    for (const [next, previous] of [['2','OFP'],['3','OFP_{2}'],['ω+1','OFP_{ω}'],['Ω+1','OFP_{Ω}']]) {
+        const top=api.readClosed('ψ(OFP_{'+next+'})'),a=api.toColumns(top);
+        let index='Ω_{'+previous+'+1}';
+        for(let i=0;i<=12;i++) {
+            index='Ω_{'+index+'}';
+            const term=api.fundamental(top,i),text='ψ('+index+')';
+            assert.equal(api.print(term),text);
+            assert.deepEqual(api.toColumns(text),BM4.FS(a,i));
+        }
+    }
+    for(const start of ['ω·2','Ω','Ω_ω','Ω_{Ω}','Ω_{Ω+1}']) {
+        let index=start+'+1';
+        for(let i=0;i<=6;i++) {
+            index='Ω_{'+index+'}';
+            const s='ψ('+index+')';
+            assert.equal(api.compare(api.fromBMS(api.toBMS(s)),api.readClosed(s)),0);
+        }
+    }
+    const nested='ψ(M_{M_{Ω_{M_{ω·2}+1}}}+ψ_{Ω_{M_{ω·2}+2}}(M_{Ω_{M_{ω·2}+ω}}))';
+    assert.equal(api.toProjection(api.toBMS(nested)),nested);
+    assert.equal(api.toProjection(api.toBMS('ψ(Ω_Ω·3)')),'ψ(Ω_{Ω}·3)');
+    const tall=api.fundamental(api.fromBMS('0 1111'),16);
+    assert.equal(api.compare(tall,api.fromBMS(api.toBMS(tall))),0);
+}
+
+// Traverse all standard prefixes in the order of the three rows. Search
+// the current ancestor chains, so almost all proposed children are legal.
+function* all(length,tree=[]) {
+    yield tree;
+    const i=tree.length;
+    if(i===length)return;
+    for(let p=-1;p<i;) {
+        const depth=p<0 ? 0 : tree[p].level[0]+1;
+        const chain=[];
+        for(let q=p;q>=0;q=tree[q].q)chain.push(q);
+        chain.push(-1);
+        for(const q of chain.reverse()) {
+            const height=q<0 ? 0 : tree[q].level[1]+1;
+            const path=[];
+            for(let r=q;r>=0;r=tree[r].r)path.push(r);
+            path.push(-1);
+            for(const r of path.reverse()) {
+                const family=r<0 ? 0 : tree[r].level[2]+1;
+                const next=[...tree,{p,q,r,level:[depth,height,family]}];
+                if(B.check(next).ok)yield* all(length,next);
+            }
+        }
+        if(!i)break;
+        let next=i-1;
+        while(next>p && tree[next].p!==p)next=tree[next].p;
+        if(next<=p)break;
+        p=next;
+    }
+}
+
+const b=s=>B.decode(Q.parseMatrix(s));
+function* samples(n) {
+    let seed=9793;
+    const random=m=>{
+        seed=Math.imul(seed,1664525)+1013904223|0;
+        return Math.floor((seed>>>0)/4294967296*m);
+    };
+    const roots=['0 111 22','0 111 222','0 111 221','0 111 211 31 2','0 111 211 311',
+        '0 111 211 311 311','0 111 211 311 411','0 111 222 333','0 111 211 311 411 511',
+        '0 111 211 311 311 211 31 2','0 111 222 32','0 111 221 33','0 111 221 331'];
+    for(let i=0;i<n;i++) {
+        let t=b(roots[random(roots.length)]);
+        for(let k=1+random(12);k && t.length;k--){
+            const j=random(5);
+            t=B.FS(t,t.length>50 || !B.isLimit(t) ? 0 : j);
+        }
+        yield t;
+    }
+}
+
+function verify(trees,ordered,kind) {
+    let count=0,steps=0,previous,previousBMS,previousValue;
+    const time=Date.now();
+    for(const t of trees) {
+        const a=t===null ? Q.parseMatrix('0 1111') : Q.parseMatrix(B.encode(t));
+        const x=t===null ? Q.fromBMS(a) : Q.evaluate(t);
+        try {
+            assert.equal(Q.printMatrix(columnsOf(x)),Q.printMatrix(a));
+            if(ordered && previous) {
+                assert.equal(Q.compare(previous,x),-1);
+                assert.equal(Q.compare(x,previous),1);
+                assert.ok(BM4.compare(previousBMS,a)<0);
+            }
+            previous=x;
+            previousBMS=a;
+            if(kind==='normal') {
+                const v=parameters(x);
+                if(ordered && previousValue)assert.equal(P.compare(previousValue,v),-1);
+                previousValue=v;
+                const decoded=B.decode(a);
+                for(const i of [0,1,2]) {
+                    const want=Q.evaluate(B.FS(decoded,i));
+                    const got=Q.fundamental(x,i);
+                    assert.equal(Q.compare(got,want),0);
+                    steps++;
+                }
+            } else {
+                assert.equal(Q.compare(parseLiteral(literal(x)),x),0);
+                const s=Q.print(x);
+                const v=readValue(s);
+                assert.equal(P.compare(v,parameters(x)),0,s);
+                if(ordered && previousValue)assert.equal(P.compare(previousValue,v),-1,s);
+                previousValue=v;
+                assert.doesNotMatch(s,/ψ_\{\(\d+,|[εϵζφϕΦΓ]|\.{3}|…/);
+                assert.equal(Q.compare(Q.readClosed(s),x),0);
+                assert.equal(Q.isLimit(x),BM4.is_limit(a));
+                for(const [fn,variant] of modes) {
+                    let last;
+                    for(const i of [0,1,2,4]) {
+                        const want=BM4[fn](a,i),got=Q.fundamental(x,i,variant);
+                        assert.equal(Q.printMatrix(columnsOf(got)),Q.printMatrix(want),variant+'['+i+']');
+                        if(a.length)assert.equal(Q.compare(got,x),-1);
+                        if(last)assert.equal(Q.compare(last,got),Q.isLimit(x) ? -1 : 0);
+                        last=got;
+                        steps++;
+                    }
+                }
+            }
+        } catch(error) {
+            console.error('BMS',Q.printMatrix(a),'projection',Q.print(x),'index',count);
+            throw error;
+        }
+        count++;
+    }
+    console.log({kind,count,steps,ms:Date.now()-time});
+    return count;
+}
+
+// Independent historical translation. Never imported by either runtime.
+// At a root the first branch above ordinary indices has both parents on
+// the immediately preceding marker. A following root starts a fresh scope.
+function closedTerm(nodes,begin,end) {
+    const high=end-begin>=3 && nodes[begin+1].level[2]===1 && nodes[begin+2].q===begin+1;
+    const fn=high?forward:lowForward;
+    if(!begin) return fn(end===nodes.length?nodes:nodes.slice(0,end));
+    const local=[];
+    for(let i=begin;i<end;i++){
+        const {p,q,r,level}=nodes[i];
+        local.push({p:p<0?-1:p-begin,q:q<0?-1:q-begin,r:r<0?-1:r-begin,level});
+    }
+    return fn(local);
+}
+
+function oldValue(tree) {
+    if(!tree.length)return O.zero;
+    const terms=[];
+    for(let i=0;i<tree.length;){
+        let end=i+1;
+        while(end<tree.length && tree[end].p!==-1)end++;
+        const value=closedTerm(tree,i,end);
+        const last=terms.at(-1);
+        if(last&&O.compare(O.unit(last),value)<0)
+            throw new RangeError('从第 '+(i+1)+' 列开始的加项会吸收前一项，无法保留完整矩阵');
+        if(last&&O.same(O.unit(last),value))terms[terms.length-1]=O.multiple(value,O.coefficient(last)+1n);
+        else terms.push(value);
+        i=end;
+    }
+    return O.join(terms);
+}
+
+function historical(limit,spellings) {
+    let count=0,previous,shorter,inversions=0,ties=0,first,renamed=0,previousValue;
+    const start=Date.now();
+    for(const tree of all(limit)) {
+        const term=oldValue(tree);
+        if(previous) {
+            const direction=oldCompare(previous.term,term);
+            if(!direction)ties++;
+            if(direction>0) {
+                inversions++;
+                const pair=[previous.tree,tree].map(t=>Q.printMatrix(B.encode(t)));
+                first??=pair;
+                const [a,b]=pair.map(m=>checkText(bundled,m));
+                assert.equal(bundled.compareProjection(a,b),-1,pair.join(' < '));
+            }
+        }
+        previous={tree,term};
+        if(tree.length<8) {
+            if(shorter)assert.equal(oldCompare(shorter,term),-1);
+            shorter=term;
+        }
+        if(spellings) {
+            const x=Q.evaluate(tree),s=oldPrint(term);
+            const current=Q.print(x);
+            if(current!==s)renamed++;
+            assert.equal(Q.compare(Q.readClosed(current),x),0,current);
+            const v=readValue(current);
+            if(previousValue)assert.equal(P.compare(previousValue,v),-1,current);
+            previousValue=v;
+        }
+        count++;
+    }
+    console.log({count,inversions,ties,first,spellings,renamed,ms:Date.now()-start});
+    if(limit===8) {
+        assert.equal(inversions,27);
+        assert.deepEqual(first,[child,parent]);
+    }
+    return count;
+}
+
+const limit=Number(process.argv[2]??5);
+if(!Number.isSafeInteger(limit) || limit<0)throw new Error('请输入非负整数作为枚举列数');
+const mode=process.argv[3]??'full';
+if(!['full','normal','legacy','spellings','printed'].includes(mode))
+    throw new Error('请选择 full、normal、legacy、spellings 或 printed');
+const count=mode==='printed' ?
+    await verifyPrinted((function*(){for(const t of all(limit))yield B.encode(t);})(),process.argv[4]??'lean') :
+    mode==='legacy' || mode==='spellings'
+    ? historical(limit,mode==='spellings') : verify(all(limit),true,mode);
+if(limit===7)assert.equal(count,172489);
+if(limit===8)assert.equal(count,2441190);
+if(mode==='full') {
+    // The first diagonal whose auxiliary weight exceeds 2^53−1.
+    const n=378077,l=BigInt(n);
+    const end=B.diagonal(n-1).at(-1);
+    assert.equal(end.weight,l*(l+1n)*(l+2n)/6n);
+    assert.equal(bundled.toProjection(Array(n).fill([])),String(n));
+    const columns=bundled.toColumns(String(n));
+    assert.equal(columns.length,n);
+    assert.ok(columns.every(c=>c.length===0));
+    verify([null,...[parent,child,early,early+' 4',beforeM].map(b)],false,'edge');
+    const data=await readFile(here('../tests/standard.bms'),'utf8');
+    const samplesFromBMS=data.trim().split(/\r?\n/)
+        .map(s=>B.decode(Array.from(s.matchAll(/(\d+),(\d+),(\d+)/g),m=>m.slice(1).map(Number))))
+        .filter(t=>B.check(t).ok);
+    verify(samplesFromBMS,false,'historical BMS only');
+    verify(samples(4000),false,'descendants');
+}

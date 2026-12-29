@@ -1,0 +1,424 @@
+import * as O from "./Ordinal.mjs";
+import { print } from "./Formula.mjs";
+import { after } from "./Binding.mjs";
+import { reassemble } from "./Spelling.mjs";
+
+const edge = O.boundary(O.alpha, 1);
+const inaccessible = O.indexed("I");
+const square = O.times(inaccessible, inaccessible);
+const powerD = O.power(edge, edge);
+// A completed chain reaches the fixed point of the corresponding enumeration.
+const critical = [
+    { name: "MFP", place: powerD },
+    { name: "IFP", place: edge }
+];
+for (const rec of critical) {
+    rec.gap = O.project(O.alpha, O.times(edge, O.times(rec.place, edge)));
+    rec.increment = O.times(rec.place, rec.gap);
+}
+
+function at(v) {
+    if (O.isZero(v)) return O.one;
+    if (O.compare(v, inaccessible) < 0) return O.point(1, v);
+    if (O.compare(v, square) < 0) return O.project(inaccessible, v);
+    if (O.compare(v, O.alpha) < 0) return O.point(1, v);
+    for (const rec of critical) {
+        if (O.compare(v, rec.increment) < 0) continue;
+        const { quotient, rest } = O.divide(v, rec.increment);
+        if (O.compare(quotient, rec.gap) < 0) {
+            v = O.add(O.times(rec.place, O.indexed(rec.name, quotient)), rest);
+            break;
+        }
+    }
+    return O.project(O.alpha, O.times(edge, v));
+}
+function location(v, base) {
+    if (base) return O.add(O.alpha, O.difference(base, v));
+    if (O.isZero(v)) return v;
+    const x = at(v);
+    return x.kind === "point" && x.level === 1 ? x.index : x;
+}
+
+function split(t, threshold) {
+    const a = O.terms(t);
+    let i = 0;
+    while (i < a.length && O.compare(a[i], threshold) >= 0) i++;
+    if (!i) return [O.zero, t];
+    if (i === a.length) return [t, O.zero];
+    return [O.join(a.slice(0, i)), O.join(a.slice(i))];
+}
+
+// A marker may also be read through an earlier occurrence in its scope.
+function structure(nodes) {
+    for (const x of nodes) {
+        const next = nodes[x.i + 1];
+        if (x.marker || !x.scope || !next) continue;
+        if (next.scope === x.scope && next.parent === x.scope && next.marker) x.up = next;
+        else if (next.depth > x.scope.depth + 1) {
+            let y = x;
+            while (y.parent !== x.scope) y = y.parent;
+            if (y.marker && y.scope === x.scope) {
+                x.up = y;
+                let t = x;
+                while (t.parent !== y) t = t.parent;
+                if (t.marker) x.chain = true;
+            }
+        }
+        if (x.up && !x.chain) x.up.used = true;
+    }
+    for (const x of nodes) {
+        let y = x.kids.at(-1), prev = nodes[x.i - 1];
+        if (prev?.chain && prev.up === x.parent && !x.scope && !y) x.skip = true;
+        if (x.used && (!y || y.marker || y.skip || !y.scope && !y.kids.length && nodes[y.i - 1].chain && nodes[y.i - 1].up === x)) x.skip = true;
+    }
+}
+
+export function lowForward(nodes) {
+    structure(nodes);
+    // A return into a digit stops within one occurrence. Right coefficients
+    // belong to completed digits only.
+    const repeat = (x, t, end) => !end || end.i >= x.end
+        ? O.times(t, O.natural(x.copies)) : t;
+    // On re-entry, evaluate the prefix through its first returning leaf only.
+    function marker(x, end) {
+        if (!end && x.step) return x.step;
+        if (end) {
+            let y = end;
+            for (let t = end; t && t !== x; t = t.parent) if (!t.marker) y = t;
+            end = y;
+            if (y.stop) return y.stop;
+        }
+        function decorate(y) {
+            if (y === end) return edge;
+            if (!y.marker) return repeat(y, value(y, end).x, end);
+            const s2 = O.add(...y.kids.filter((k) => !end || k.i <= end.i).map(decorate));
+            return repeat(y, O.omegaPower(O.add(edge, s2)), end);
+        }
+        let terms = [];
+        for (const digit of x.kids) if (digit.marker && (!end || digit.i <= end.i)) {
+            terms.push(repeat(digit, O.omegaPower(O.add(...digit.kids.filter((j) => !end || j.i <= end.i).map(decorate))), end));
+        }
+        let s = O.add(...terms);
+        if (O.compare(s, edge) < 0) s = O.add(O.one, s);
+        else if (!end) {
+            let last = x.kids.findLast((t) => t.marker && t.kids.length);
+            if (last) {
+                while (last.marker && last.kids.length) last = last.kids.at(-1);
+            }
+            if ((!last || last.marker) && O.compare(split(s, edge)[1], O.omega) < 0) s = O.successor(s);
+        }
+        const delta = O.omegaPower(s);
+        if (!end) x.step = delta;
+        else end.stop = delta;
+        return delta;
+    }
+    function index(x) {
+        if (!x?.scope) return O.zero;
+        if (x.v) return x.v;
+        const v = index(x.scope);
+        const d = x.marker ? marker(x) : x.up ? marker(x.up, x.chain ? x : void 0) : O.one;
+        return x.v = O.add(v, d);
+    }
+    function value(x, end) {
+        if (x.val && !end) return x.val;
+        const v = index(x);
+        // An unfinished return in an index denotes the bound α. Number
+        // its successors from that occurrence, before arithmetic can absorb it.
+        x.base = x.chain ? v : x.scope?.base;
+        const loc = location(v, x.base);
+        const s = O.point(1, O.successor(loc));
+        let a = O.zero;
+        for (const k of x.kids) if (!k.skip && !(k.marker && x.marker) && (!end || k.i <= end.i)) {
+            const y = value(k, end);
+            if (O.compare(y.x, x.base ? O.point(1, loc) : at(v)) > 0 && O.compare(y.a, a) > 0) {
+                const [h, l] = split(y.a, y.s);
+                a = O.isZero(l) ? h : O.add(h, y.x);
+                if (k.copies > 1n) a = O.add(a, O.times(y.x, O.natural(k.copies - 1n)));
+            } else a = O.add(a, repeat(k, y.x, end));
+        }
+        const r = { a, s, v, x: O.project(s, a) };
+        if (!end) x.val = r;
+        return r;
+    }
+    return value(nodes[0]).x;
+}
+
+function removeFixed(v) {
+    for (const record of critical) {
+        const unit = O.indexed(record.name);
+        const block = O.times(record.place, unit);
+        if (O.compare(v, block) < 0) continue;
+        const split2 = O.divide(v, record.place);
+        const h = O.terms(split2.quotient);
+        const f = h[0];
+        if (f?.name === record.name) return O.add(O.times(record.increment, f.index), O.times(record.place, O.join(h.slice(1))), split2.rest);
+    }
+    return v;
+}
+
+// Restore the summands hidden by the Ω, I and M enumerations.
+function address(index) {
+    if (O.compare(index, O.indexed("OFP")) < 0) return index;
+    const items = O.terms(index);
+    if (!items.length) return index;
+    const h = O.unit(items[0]);
+    if (h.kind === "indexed" && !h.parameters && O.isZero(h.order)) {
+        const fac = critical.find((r) => r.name === h.name)?.increment ??
+            (h.name === "I" ? edge : h.name === "OFP" ? O.alpha : h.name === "M" ? powerD : null);
+        if (fac) {
+            const idx = O.terms(h.index), top = idx[0];
+            if (top?.kind === "indexed" && O.same(O.indexed(h.name, top), top)) {
+                return O.add(address(top), O.times(fac, O.join(idx.slice(1))), O.join(items.slice(1)));
+            }
+            return O.add(O.times(fac, h.index), O.join(items.slice(1)));
+        }
+    }
+    if (h.kind === "projection" && O.same(h.subscript, O.alpha) && O.compare(h.argument, edge) >= 0) {
+        const { quotient, rest } = O.divide(h.argument, edge);
+        if (O.isZero(rest)) return O.add(removeFixed(quotient), O.join(items.slice(1)));
+        if (O.same(rest, O.alpha) && !O.isZero(quotient)) return O.add(quotient, O.one, O.join(items.slice(1)));
+    }
+    return index;
+}
+
+function understand(x) {
+    const k = O.baseOf(x);
+    if (O.isOmega(k)) return { v: O.zero, body: O.log(x) };
+    if (O.same(k, O.alpha)) return { v: O.alpha, body: O.difference(k, O.log(x)) };
+    let v, body = O.difference(k, O.log(x));
+    if (k.kind === "projection" && k.subscript.kind === "point" && k.subscript.level === 1) {
+        v = address(O.predecessor(k.subscript.index));
+        body = O.add(k.argument, body);
+    } else if (k.kind === "point" && k.level === 1) v = address(k.index);
+    else {
+        v = address(k);
+        if (O.same(k, v)) throw new RangeError("未能还原投影点 " + print(k) + " 的下标");
+    }
+    return { v, body };
+}
+
+export function expandIndices(value) {
+    const result = [], pending = [];
+    // Nested Ω indices can hide the point before the first nontrivial
+    // addition. Share the result along a run of indices.
+    const heads = new Map();
+    function indexHead(t) {
+        if (t.kind !== "point" || t.level !== 1) return;
+        if (heads.has(t)) return heads.get(t);
+        const path = [];
+        while (t.kind === "point" && t.level === 1 && !heads.has(t)) {
+            path.push(t);
+            if (t.index.kind === "sum") {
+                heads.set(t, t.index.terms[0]);
+                break;
+            }
+            t = t.index;
+        }
+        const head = heads.get(t);
+        for (const u of path) heads.set(u, head);
+        return head;
+    }
+    function emit(p, q, z, v, step, copies = 1n) {
+        const point = q ? after(q.point, z ? 2 : 1) : O.Omega;
+        const o = { parent:p, scope:q, point, copies, marker:z, v, step, depth:p ? p.depth+1 : 0 };
+        result.push(o);
+        return o;
+    }
+    function lower(a, x, cut) {
+        if (O.isZero(x)) return;
+        const xs = O.terms(x);
+        let carried = O.zero;
+        for (let i = 0; i < xs.length; i++) {
+            let k = xs[i], n = O.coefficient(k), t = O.unit(k);
+            if (a.scope?.base && O.same(t, edge)) {
+                write(a, O.successor(a.scope.base), O.zero, true, cut(O.add(carried, edge)), n);
+            } else if (O.compare(t, edge) >= 0) {
+                lower(emit(a, a.scope, 1, a.v, a.step, n), removeEdge(t),
+                    (y) => cut(O.add(carried, O.omegaPower(O.add(edge, y)))));
+            } else {
+                const { v, body } = understand(t), d = cut(O.add(carried, edge));
+                if (O.same(v, O.alpha)) {
+                    let root = a;
+                    while (root.marker) root = root.scope;
+                    write(a, O.add(root.v, d), body, true, d, n, true);
+                } else {
+                    const q = a.scope, top = O.baseOf(t);
+                    let local = v;
+                    if (q && !q.base && O.compare(q.v, inaccessible) >= 0 && indexHead(top)?.name === "OFP") {
+                        const start = location(q.v);
+                        if (O.compare(top.index, start) > 0) local = O.add(q.v, O.difference(start, top.index));
+                    }
+                    write(a, local, body, true, d, n);
+                }
+            }
+            carried = O.add(carried, k);
+        }
+    }
+    function removeEdge(t) {
+        const e = O.difference(edge, O.log(t));
+        if (O.compare(e, t) >= 0) throw new RangeError("不能在当前作用域内消去 D，指数仍是 " + print(e));
+        return e;
+    }
+    // An increment is ω^(1 + Σ ω^u). Each u is the forest under one digit.
+    function digits(a) {
+        let e = O.log(a.step);
+        const [high, rest] = split(e, edge);
+        if (!O.isZero(high) && !O.isZero(rest) && O.compare(rest, O.omega) < 0) {
+            let tail = O.log(O.unit(O.terms(high).at(-1)));
+            while (!O.isZero(tail) && O.compare(O.unit(O.terms(tail).at(-1)), edge) >= 0) {
+                tail = removeEdge(O.unit(O.terms(tail).at(-1)));
+            }
+            if (O.isZero(tail)) e = O.predecessor(e);
+        } else e = O.difference(O.one, e);
+        let prefix = O.zero;
+        for (let term of O.terms(e)) {
+            const x = O.unit(term), n = O.coefficient(term);
+            lower(emit(a, a.scope, 1, a.v, a.step, n), O.log(x), (y) => O.omegaPower(O.add(prefix, O.omegaPower(y))));
+            prefix = O.add(prefix, term);
+        }
+    }
+    function pick(p, v, decorated = false) {
+        if (O.isZero(v)) return { scope: void 0, v, step: O.zero, marker:false };
+        if (!p) throw new RangeError("外层仍含未投影的下标 " + print(v));
+        let q = p;
+        if (decorated) {
+            while (q && q.marker) q = q.scope;
+        } else if (p.marker) q = p.scope;
+        while (q && O.compare(q.v, v) >= 0) q = q.scope;
+        if (!q) throw new RangeError("下标 " + print(v) + " 没有可引用的投影点");
+        const delta = O.difference(q.v, v);
+        let step = O.unit(O.terms(delta)[0]);
+        if (!decorated && p.marker && O.compare(v, p.v) >= 0) {
+            step = p.step;
+            q = p.scope;
+        }
+        return { scope:q, step, v: O.add(q.v, step), marker:!O.isOne(step) && p === q };
+    }
+    function write(p, v, body, decorated = false, cut, copies = 1n, self = false) {
+        const a = pick(p, v, decorated);
+        const relay = !O.same(a.v, v);
+        if (relay && !decorated) throw new RangeError("当前层只能还原到 " + print(a.v) + "，无法继续到 " + print(v));
+        if (relay) {
+            v = a.v;
+            body = O.zero;
+        }
+        const o = emit(p, a.scope, a.marker, v, a.step, copies);
+        if (self) o.base = v;
+        else if (p?.base && O.compare(v, p.base) >= 0) o.base = p.base;
+        o.cut = cut;
+        o.relay = relay;
+        if (o.marker) {
+            digits(o);
+            o.hasBody = !O.isZero(body);
+        } else if (!O.isZero(v) && !O.isOne(a.step)) pending.push([o, result.length]);
+        list(o, body);
+    }
+    function visibleBound({ v, scope }) {
+        return O.point(1, O.successor(location(v, scope?.base)));
+    }
+    // Restoring a smaller address can require reusing a higher prefix.
+    function list(parent, body, from = 0) {
+        if (O.isZero(body)) return;
+        const base = result.length;
+        const xs = O.terms(body);
+        let nested = false;
+        for (let i = from; i < xs.length; i++) {
+            const t = O.unit(xs[i]), n = O.coefficient(xs[i]);
+            let { v, body: inner } = understand(t);
+            const top = O.baseOf(t);
+            if (parent?.base && O.compare(v, O.alpha) >= 0) {
+                v = O.add(parent.base, O.difference(O.alpha, v));
+            } else if (parent && O.compare(parent.v, inaccessible) >= 0 && O.compare(top, at(parent.v)) > 0) {
+                if (top.level === 1 && O.compare(top.index, location(parent.v)) > 0) {
+                    v = O.add(parent.v, O.difference(location(parent.v), top.index));
+                } else if (top.kind === "indexed" && top.name === "I" && O.compare(top.index, location(parent.v)) > 0) {
+                    v = O.add(parent.v, O.times(edge, O.difference(location(parent.v), top.index)));
+                }
+                if (top.kind === "indexed" && top.name === "I" && O.same(v, O.add(parent.v, edge))) v = O.add(parent.v, top);
+            }
+            if (parent && !parent.base && O.compare(parent.v, edge) >= 0 && O.compare(v, parent.v) < 0 && O.compare(at(v), at(parent.v)) > 0) {
+                v = O.add(parent.v, v);
+            }
+            if (parent && !parent.base) {
+                const head = indexHead(top);
+                if (head) nested = true;
+                if (head?.name === "OFP") {
+                    const start = address(head);
+                    if (O.compare(parent.v, start) < 0 && O.compare(v, start) < 0) v = O.add(start, v);
+                }
+            }
+            const a = pick(parent, v);
+            if (O.compare(a.v, v) < 0) {
+                const [h, rest] = split(body, visibleBound(a)), first = O.terms(rest)[0];
+                if (O.isZero(h)) throw new RangeError("无法提取 " + print(t) + " 在当前投影层的高项");
+                if (!first || O.compare(O.unit(first), O.project(visibleBound(a), h)) <= 0) write(parent, a.v, h);
+                const next = xs.length - O.terms(rest).length;
+                if (next <= i) throw new RangeError("高项未包含当前项 " + print(t));
+                i = next - 1;
+            } else write(parent, v, inner, false, undefined, n);
+        }
+        if (!parent || parent.marker) return;
+        let tail;
+        for (let i = base; i < result.length; i++) {
+            const col = result[i];
+            if (col.marker || col.scope !== parent || col.parent === parent) continue;
+            const inner = !col.relay && !O.isOne(col.step);
+            if (inner && (!nested || !col.cut || !col.parent.marker || col.parent.scope !== parent ||
+                O.compare(col.step, at(col.cut)) >= 0)) continue;
+            // A cut may stop in the first of several identical subterms.
+            // Its next occurrence is still inside the sum being restored.
+            let root = col, y = result[i + 1];
+            for (;;) {
+                if (root.copies > 1n && (!y || y.depth <= root.depth)) y = root;
+                if (root.parent === parent) break;
+                root = root.parent;
+            }
+            if (inner) {
+                if (O.compare(col.step, root.step) >= 0) continue;
+                const head = indexHead(col.step);
+                if ((!head || O.compare(address(head), parent.v) <= 0) && !(y?.depth > root.depth)) continue;
+            } else if (!col.relay && !(y?.marker && y.parent === parent) && !(root.marker && y?.depth > root.depth)) continue;
+            const [h, rest] = split(body, visibleBound(col));
+            if (O.isZero(h)) throw new RangeError("无法在 " + print(body) + " 中恢复换层所需的高项");
+            const across = col.relay && col.cut && O.compare(col.step, at(col.cut)) >= 0;
+            if (!across) for (let x = col; x !== parent; x = x.parent) x.copies = 1n;
+            result.length = across ? result.indexOf(root) : i + 1;
+            while (pending.length && pending.at(-1)[1] > result.length) pending.pop();
+            const first = O.terms(rest)[0];
+            if (!first || O.compare(O.unit(first), O.project(visibleBound(col), h)) <= 0) write(parent, col.v, h);
+            tail = xs.length - O.terms(rest).length;
+            // The new marker may itself contain a smaller unfinished index.
+            if (!nested || across || !result[i + 1]?.marker || result[i + 1].parent !== parent ||
+                O.compare(col.step, root.step) >= 0) break;
+        }
+        if (tail !== undefined && tail < xs.length) list(parent, body, tail);
+    }
+    list(void 0, value);
+    // An unaccompanied final leaf needs its own marker. A marker with a body
+    // can already be the following term of the sum.
+    while (pending.length) {
+        const [x, k] = pending.pop();
+        const y = result[k];
+        let root = x, branch, slot = x;
+        while (root.parent !== x.scope) {
+            branch = root;
+            if (!root.marker) slot = root;
+            root = root.parent;
+        }
+        if (branch?.marker && slot.cut && O.same(x.step, slot.cut)) {
+            const d = x.scope.depth + 2;
+            if (!y || y.depth < d || y.depth === d && !y.scope && (!result[k + 1] || result[k + 1].depth <= d)) result.splice(k, 0, { point:O.Omega, depth:d });
+            continue;
+        }
+        if (y && (y.depth > x.scope.depth + 1 || y.marker && y.depth === x.scope.depth + 1 && y.hasBody && O.same(x.step, y.step))) continue;
+        const tail = result.splice(k);
+        const m = emit(x.scope, x.scope, 1, x.v, x.step);
+        digits(m);
+        for (const item of tail) result.push(item);
+    }
+    return result;
+}
+
+export function lowInverse(value) {
+    return reassemble(expandIndices(value));
+}

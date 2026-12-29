@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>BMS 与投影互译 v__VERSION__</title>
+<style>
+:root {
+    --paper:#fbfcfd; --ink:#1c2024; --muted:#60646c; --surface:#fff;
+    --border:#d9d9e0; --light:#f0f0f3; --focus:#0d74ce; --link:#0d5d93;
+    --success:#067864; --danger:#ce2c31; --wash:#e6f4fe;
+    --line:1px; --math:"Cambria Math","STIX Two Math","Times New Roman",serif;
+}
+@media(prefers-color-scheme:dark){
+    :root{
+        --paper:#111113; --ink:#edeef0; --muted:#b0b4ba; --surface:#18191b;
+        --border:#43484e; --light:#272a2d; --focus:#70b8ff; --link:#8ec8f6;
+        --success:#62d2ba; --danger:#ff9592; --wash:#0d3654;
+    }
+}
+@media(min-resolution:2dppx){:root{--line:.5px}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1088px;padding:0 42px;margin:clamp(42px,11vh,130px) auto 48px}
+header,.row,.actions,.examples,.labels{display:flex;align-items:center;gap:12px}
+header,.row{justify-content:space-between}
+header{margin-bottom:26px;flex-wrap:wrap}
+h1,h2,p{margin:0}
+h1{font-size:28px;letter-spacing:.01em;font-weight:650}
+h1 span{font-family:var(--math);font-weight:400;color:var(--link);padding:0 5px}
+h2,label{font-size:15px;font-weight:600}
+small,button,summary,details,.examples,.status{font-size:13px}
+small,.examples,.status,details{color:var(--muted)}
+code,textarea,.matrix{font-family:Consolas,"Cascadia Mono",monospace}
+button{font-family:inherit;cursor:pointer;border:var(--line) solid var(--border);border-radius:6px;background:var(--surface);color:var(--ink);min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:4px 11px;white-space:nowrap}
+button:hover:not(:disabled){background:var(--wash);color:var(--link);border-color:var(--focus)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;flex:none}
+.panels{display:grid;grid-template-columns:1fr 1fr;border:var(--line) solid var(--border);background:var(--surface);border-radius:12px;position:relative}
+section{min-width:0;padding:20px 26px 17px;display:flex;flex-direction:column}
+section+section{border-left:var(--line) solid var(--border)}
+section:focus-within{outline:1px solid var(--focus);outline-offset:-1px;border-radius:11px 0 0 11px}
+section+section:focus-within{outline:none}
+.row{min-height:34px}
+.row button{color:var(--muted);border-color:transparent;padding:0 6px}
+.row button:last-child{margin-right:-6px}
+.actions{min-height:36px;gap:8px;flex-wrap:wrap;margin-top:auto}
+textarea,.result{color:var(--ink);font-size:23px;line-height:1.7;padding:0;margin:24px 0;width:100%;min-height:160px;overflow-wrap:anywhere}
+textarea{display:block;background:none;outline:none!important;border:none;resize:vertical;flex:1}
+textarea::placeholder{color:var(--muted);font-size:15px}
+.result{font-family:var(--math);font-size:28px;user-select:all;white-space:pre-wrap}
+.result.matrix{font-size:23px}
+.result sub,.result sup{font-size:max(70%,13px);line-height:0}
+.result.error{font-family:inherit;font-size:15px;color:var(--danger);user-select:text}
+.result.hint{font:inherit;color:var(--muted)}
+.swap{position:absolute;top:18px;left:50%;z-index:2;transform:translateX(-50%);padding:0;width:38px;height:38px;border-radius:50%;color:var(--link)}
+.swap .icon{width:21px;height:21px}
+.actions.keys{gap:5px}
+.keys button{font:15px var(--math);padding:3px;min-width:30px}
+.actions.keys:empty{min-height:0}
+.status{min-height:26px;margin:12px 0 20px;overflow-wrap:anywhere}
+.status.ok{color:var(--success)}
+.status.fail{color:var(--danger)}
+.examples{flex-wrap:wrap;gap:8px}
+.examples span{margin-right:5px}
+.examples button{font-family:Consolas,"Cambria Math",monospace;font-size:15px;min-height:32px}
+details{margin-top:30px;padding-top:18px;border-top:var(--line) solid var(--border)}
+summary{cursor:pointer;width:fit-content}
+details p{margin:10px 0 0;max-width:68em}
+[hidden]{display:none!important}
+@media(max-width:760px){
+    main{margin:28px auto 32px;padding:0 16px}
+    h1{font-size:23px}
+    header{gap:4px;margin-bottom:18px}
+    .panels{grid-template-columns:minmax(0,1fr)}
+    section{padding:14px 18px 16px}
+    section+section{border-left:none;border-top:var(--line) solid var(--border)}
+    section:focus-within{border-radius:11px 11px 0 0}
+    textarea,.result{margin:12px 0;min-height:88px}
+    .swap{left:auto;right:18px;top:var(--divider,50%);transform:translateY(-50%) rotate(90deg)}
+    .actions.keys{padding-right:50px}
+    .status{margin-bottom:10px}
+    .examples{gap:6px}
+    details{margin-top:22px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+    <h1>BMS <span>⇄</span> 投影</h1>
+    <small>范围至 <code>0 1111</code>（含端点）</small>
+</header>
+<div class="panels">
+    <section id="source">
+        <div class="row"><label for="input" id="from">BMS</label><button id="clear" type="button">清空</button></div>
+        <textarea id="input" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off">0 111 221</textarea>
+        <div id="keys" class="actions keys"></div>
+    </section>
+    <section aria-labelledby="to">
+        <div class="row"><h2 id="to">投影式</h2></div>
+        <div id="result" class="result" aria-live="polite"></div>
+        <div class="actions">
+            <button id="copy" disabled type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span>复制结果</span></button>
+            <button id="alt" disabled type="button">复制 LaTeX</button>
+        </div>
+    </section>
+    <button class="swap" id="swap" type="button" aria-label="交换输入和结果" title="交换输入和结果"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg></button>
+</div>
+<div class="status" role="status" id="status"></div>
+<div class="examples" id="examples"><span>试一试</span></div>
+<details>
+<summary>输入格式与校验范围</summary>
+<p>BMS 接受简写、括号列和二维数组。<code>0 111</code> 与 <code>(0,0,0)(1,1,1)</code> 等价。单个数字超过 9 时，在简写中用括号括起，例如 <code>(10)(10)(10)</code>。空矩阵 <code>∅</code> 对应投影式 0，单列 <code>0</code> 对应 1。</p>
+<p>投影式接受上下标、LaTeX 和群内常用写法，例如 <code>ψ(Ω₂)</code>、<code>ψ(Ω_{2})</code>、<code>p(W_2)</code>。输入后自动转换。按 Ctrl + Enter 可立即重算。</p>
+<p>以 <code>0 1111</code> 对应 <code>ψ(ω-P)</code>。两侧从顶点展开得到的标准项逐项保序，普通、alter 和 lnz-1 模式的基本列下标均相同。转换时核对标准性和文字往返。</p>
+</details>
+</main>
+<script>
+const workerSource=/*WORKER_SOURCE*/"";
+</script>
+<script>/*CLIENT_SOURCE*/</script>
+</body>
+</html>

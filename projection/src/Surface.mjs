@@ -1,0 +1,244 @@
+import * as O from './Ordinal.mjs';
+import * as Binding from './Binding.mjs';
+import * as Formula from './Formula.mjs';
+import {literal,parseLiteral} from './Literal.mjs';
+import {align} from './Alignment.mjs';
+import {occurrences} from './Spelling.mjs';
+import {lowForward,lowInverse} from './Lower.mjs';
+import {forward,inverse} from './Higher.mjs';
+import {parameters,fromParameters} from './Arguments.mjs';
+import {explicit,compare as compareValues} from './Parameters.mjs';
+import {readValue,arithmetic} from './Reading.mjs';
+
+const firstReturn=O.project(O.Omega,O.project(O.alpha,O.point(2,O.natural(2))));
+
+export function isClosed(t) {
+    if(Binding.isTop(t))return true;
+    return O.terms(t).every(x=>x.kind==='number' || O.unit(x).kind==='projected');
+}
+
+// A last rise without a continuation contributes the ω-th point of
+// the previous family. Fold a whole sequence of first points in one pass.
+function firstFamilies(t) {
+    let a=t,level=0;
+    while(a.kind==='projected' && a.subscript.level===level+1 && O.isOne(a.subscript.index)) {
+        level++;
+        a=a.argument;
+    }
+    if(!O.isZero(a) || level<2)return;
+    let argument=O.point(level-1,O.omega);
+    while(--level)argument={kind:'projection',subscript:O.first(level),argument};
+    return argument;
+}
+
+function compactPrincipal(t,context) {
+    const end=firstFamilies(t);
+    if(end)return end;
+    const first=O.unit(O.terms(t.argument)[0]);
+    const inner=O.terms(Binding.body(first))[0];
+    const high=Binding.name(first).level>1 && inner &&
+        Binding.comparePoints(Binding.name(O.unit(inner)),Binding.name(first))>0;
+    const nodes=occurrences(t,!high,()=>context.inputLength?.() ?? literal(t).length);
+    return high ? forward(nodes,context) : lowForward(nodes);
+}
+
+const earlier=context=>context.expose || context.raised ? {} : context;
+
+export function compact(t,context={}) {
+    if(Binding.isTop(t))return O.upper;
+    const direct=arithmetic(t);
+    if(direct)return direct;
+    const parts=O.terms(t),prefix=earlier(context);
+    return O.join(parts.map((x,i)=>x.kind==='number' ? x :
+        O.multiple(compactPrincipal(O.unit(x),i===parts.length-1 ? context : prefix),O.coefficient(x))));
+}
+
+export function expand(x,context={}) {
+    if(Binding.isTop(x))return O.upper;
+    const direct=arithmetic(x,Binding.apply);
+    if(direct)return direct;
+    const parts=[],items=O.terms(x),prefix=earlier(context);
+    for(let i=0;i<items.length;i++) {
+        const t=items[i];
+        const u=O.unit(t);
+        const simple=O.isOne(u) ? u : u.kind==='power' ? arithmetic(u,Binding.apply) : undefined;
+        const local=i===items.length-1 ? context : prefix;
+        const call=simple ?? (O.compare(u,firstReturn)<0 ? lowInverse(u) : inverse(u,local));
+        if(call.kind!=='projected' && !O.isOne(call))throw new RangeError('未得到单个主投影项');
+        Binding.append(parts,O.multiple(call,O.coefficient(t)));
+    }
+    return O.join(parts);
+}
+
+function readSpelling(x,context) {
+    context.inputLength??=()=>Formula.print(x).length;
+    const term=expand(x,context);
+    if(!O.same(compact(term,context),x))throw new RangeError('化简式不能在原作用域中还原');
+    return term;
+}
+
+function fromFormula(x,context={}) {
+    if(isClosed(x))return x;
+    if(O.compare(x,firstReturn)>0) {
+        try {return readSpelling(x,context.relative ? context : {relative:true});}
+        catch(e) {
+            if(!(e instanceof SyntaxError || e instanceof RangeError))throw e;
+        }
+    }
+    try {
+        return readSpelling(x,context.relative ? {} : context);
+    } catch(error) {
+        if(!(error instanceof SyntaxError || error instanceof RangeError))throw error;
+        try {
+            const folded=align(x);
+            if(folded)return folded;
+        } catch(other) {
+            if(!(other instanceof SyntaxError || other instanceof RangeError))throw other;
+            error=other;
+        }
+        for(const reading of [{expose:true},{raised:true}]) {
+            try {return readSpelling(x,reading);}
+            catch(other) {
+                if(!(other instanceof SyntaxError || other instanceof RangeError))throw other;
+            }
+        }
+        throw error;
+    }
+}
+
+function readNotation(input,context) {
+    if(typeof input!=='string')return fromFormula(input,context);
+    try {
+        return parseLiteral(input);
+    } catch(e) {
+        if(!(e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError))throw e;
+    }
+    return fromFormula(Formula.parse(input),context);
+}
+
+function readInput(input,asValue) {
+    let value;
+    if(typeof input==='string')try {
+        value=readValue(input);
+        const t=fromParameters(value);
+        if(!compareValues(parameters(t),value))return asValue ? value : t;
+    } catch(e) {
+        if(!(e instanceof SyntaxError || e instanceof RangeError || e instanceof TypeError))throw e;
+    }
+    // Unpack handwritten abbreviations in the same scope as the editor.
+    // Preserve direct comparison for parameters outside the closed grammar.
+    if(!asValue)return readNotation(input,{});
+    try {return parameters(readNotation(input,{}));}
+    catch(e) {
+        if(value && (e instanceof SyntaxError || e instanceof RangeError || e instanceof TypeError))return value;
+        throw e;
+    }
+}
+
+export const readClosed=input=>readInput(input,false);
+export const compareProjection=(a,b)=>compareValues(readInput(a,true),readInput(b,true));
+
+export function parse(text) {
+    try {return readClosed(text);}
+    catch(e) {
+        if(!(e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError))throw e;
+        return Formula.parse(text);
+    }
+}
+
+const spellings=new WeakMap();
+function finalReadings(term) {
+    if(Binding.isTop(term) || O.isZero(term))return [];
+    const root=O.unit(O.terms(term).at(-1));
+    if(root.kind!=='projected' || O.isZero(root.argument))return [];
+    const first=O.unit(O.terms(root.argument)[0]);
+    if(first.kind!=='projected' || !O.same(first.subscript,O.alpha) || O.isZero(first.argument))return [];
+    const inner=O.unit(O.terms(first.argument)[0]);
+    if(Binding.comparePoints(Binding.name(inner),O.alpha)<=0)return [];
+    let t=root;
+    while(t.kind==='projected' && !O.isZero(t.argument)) {
+        const parts=O.terms(t.argument);
+        t=O.unit(parts.at(-1));
+    }
+    if(t.subscript?.level!==2)return [];
+    const readings=[];
+    if(O.same(t.subscript,O.alpha))readings.push({expose:true});
+    readings.push({raised:true});
+    return readings;
+}
+function exposedSpelling(term,context,expected) {
+    const value=compact(term,context);
+    if(!context.changed)return;
+    const candidate=Formula.printFactors(value);
+    if(!compareValues(readValue(candidate),expected))return candidate;
+}
+
+const second=Binding.after(O.alpha,2);
+function opensSecond(term) {
+    const todo=[term];
+    while(todo.length) {
+        for(const part of O.terms(todo.pop())) {
+            const x=O.unit(part);
+            if(x.kind!=='projected' || O.isZero(x.argument))continue;
+            if(O.same(x.subscript,O.alpha) && O.same(Binding.name(O.unit(O.terms(x.argument)[0])),second))
+                return true;
+            todo.push(x.argument);
+        }
+    }
+    return false;
+}
+
+function candidateText(term,expected) {
+    const readings=finalReadings(term);
+    let text;
+    if(opensSecond(term))try {
+        const context={relative:true};
+        const spelling=compact(term,context);
+        const candidate=readings.length ? Formula.printFactors(spelling) : Formula.print(spelling);
+        if(context.changed && !compareValues(readValue(candidate),expected))text=candidate;
+    } catch(e) {
+        if(!(e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError))throw e;
+    }
+    if(!text)for(const context of readings) {
+        let candidate;
+        try {candidate=exposedSpelling(term,context,expected);}
+        catch(e) {
+            if(!(e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError))throw e;
+        }
+        if(!candidate)continue;
+        if(!context.returns) {text=candidate;break;}
+        text??=candidate;
+    }
+    if(!text)try {
+        const spelling=compact(term);
+        const candidate=readings.length ? Formula.printFactors(spelling) : Formula.print(spelling);
+        if(!compareValues(readValue(candidate),expected))text=candidate;
+    } catch(e) {
+        if(!(e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError))throw e;
+    }
+    return text;
+}
+
+export function print(term) {
+    if(!isClosed(term))return Formula.print(term);
+    if(spellings.has(term))return spellings.get(term);
+    const value=parameters(term);
+    let text=candidateText(term,value);
+    if(!text) {
+        text=explicit(value);
+        if(compareValues(readValue(text),value))
+            throw new Error('写全投影后参数发生改变，无法还原 '+text);
+    }
+    spellings.set(term,text);
+    return text;
+}
+
+export function compare(a,b) {
+    const x=isClosed(a),y=isClosed(b);
+    if(x!==y)return x ? -1 : 1;
+    return x ? Binding.compare(a,b) : O.compare(a,b);
+}
+export const isLimit=x=>isClosed(x) ? Binding.isLimit(x) : O.isLimit(x);
+export function fundamental(x,n,variant='normal') {
+    return isClosed(x) ? Binding.fundamental(x,n,variant) : O.fundamental(x,n,variant);
+}

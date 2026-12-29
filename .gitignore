@@ -1,0 +1,9 @@
+node_modules/
+.lake/
+.lean-check-*/
+*.olean
+*.olean.*
+*.ilean
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
