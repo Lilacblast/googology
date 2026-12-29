@@ -199,6 +199,11 @@ function checked(expected,build) {
 }
 
 function candidateText(term,expected) {
+    if(term.kind==='sum' || term.kind==='multiple') {
+        const text=checked(expected,()=>O.terms(term).map(t=>
+            t.kind==='multiple' ? print(t.unit)+'·'+t.value : print(t)).join('+'));
+        if(text)return text;
+    }
     const lift=liftedContext(term);
     if(lift) {
         const {stem,index,follow}=lift;
@@ -211,6 +216,27 @@ function candidateText(term,expected) {
             return slot && explicit(value,slot,O.point(1,index));
         });
         if(lifted)return lifted;
+    }
+    if(term.kind==='projected' && Binding.atStart(term.subscript) &&
+       (term.argument.kind==='sum' || term.argument.kind==='multiple')) {
+        const joined=checked(expected,()=>{
+            const first=O.unit(O.terms(term.argument)[0]);
+            if(first.kind!=='projected' || !O.same(first.subscript,O.alpha) ||
+               O.isZero(first.argument) || Binding.comparePoints(
+                   Binding.name(O.unit(O.terms(first.argument)[0])),O.alpha)<=0)return;
+            const xs=O.terms(term.argument);
+            let k=xs.length;
+            while(k && Binding.comparePoints(Binding.name(O.unit(xs[k-1])),O.alpha)<0)k--;
+            const grouped=k>1 && k<xs.length ? [O.join(xs.slice(0,k)),...xs.slice(k)] : xs;
+            const parts=grouped.map(t=>{
+                const inner=Formula.parse(print(Binding.apply(O.Omega,O.unit(t))));
+                const a=inner.kind==='projection' && O.same(inner.subscript,O.Omega) ?
+                    inner.argument : O.log(inner);
+                return O.multiple(a,O.coefficient(t));
+            });
+            return Formula.printFactors({kind:'projection',subscript:O.Omega,argument:O.join(parts)});
+        });
+        if(joined)return joined;
     }
     const opened=checked(expected,()=>{
         const x=writeReturn(term,u=>Formula.parse(print(u)));
@@ -239,6 +265,13 @@ function candidateText(term,expected) {
     }
     if(!text)try {
         const spelling=compact(term);
+        if(spelling.kind==='projection' && spelling.argument.kind==='indexed' &&
+           spelling.argument.name==='OFP') {
+            const folded=checked(expected,()=>Formula.printFactors({
+                ...spelling,argument:O.indexed('I',spelling.argument.index)
+            }));
+            if(folded)return folded;
+        }
         const candidate=readings.length ? Formula.printFactors(spelling) : Formula.print(spelling);
         if(!compareValues(readValue(candidate),expected))text=candidate;
     } catch(e) {

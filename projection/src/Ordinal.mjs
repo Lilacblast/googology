@@ -32,7 +32,7 @@ const sign=(a,b)=>a===b ? 0 : a<b ? -1 : 1;
 const empty={tag:0,top:0,args:[]};
 const ranks=new WeakMap();
 const numberRank={tag:2,top:2,args:[empty]};
-const stronger=(x,y)=>!x ? y : !y || compareRanks(x,y)>=0 ? x : y;
+const stronger=(x,y,orders)=>!x ? y : !y || compareRanks(x,y,orders)>=0 ? x : y;
 // Reserve a slot after each finite point family. Above the named families
 // the slots are consecutive integers, even at the last safe input level.
 function pointTag(level,between=false) {
@@ -106,6 +106,9 @@ function scopeOrder(a,b) {
     return compareRanks(a.label,b.label) || sign(!!b.side,!!a.side) ||
         sign(a.band,b.band) || sign(a.above,b.above);
 }
+// Nested frames compare the same immutable subtrees repeatedly. Only
+// share these internal comparisons, with weak keys on both sides.
+const frameOrders=new WeakMap();
 // Keep the original threshold across higher projections. A folded
 // argument is just below its main frame at the same threshold.
 function makeFrame(body,label,band,above,rest,side=false) {
@@ -142,12 +145,12 @@ function makeFrame(body,label,band,above,rest,side=false) {
                 max=key;
                 omit(key.excluded);
             } else {
-                max=stronger(memo.get(key.body),memo.get(key.rest));
+                max=stronger(memo.get(key.body),memo.get(key.rest),frameOrders);
                 if (sameRange) max={body:key.body,position:key.position,rest:key.rest,upper:max};
             }
         } else if (key && key!==minimalTicket) omit(key);
-        if (node.args) for (const arg of node.args) max=stronger(max,memo.get(arg));
-        memo.set(node,stronger(max,memo.get(node.lower)));
+        if (node.args) for (const arg of node.args) max=stronger(max,memo.get(arg),frameOrders);
+        memo.set(node,stronger(max,memo.get(node.lower),frameOrders));
         stack.pop();
     }
     result.upper=memo.get(body);
@@ -210,10 +213,10 @@ function* orderOf(a,b,compared) {
     for (const arg of small.args) if ((yield [arg,large])>=0) return -order;
     return order;
 }
-function compareRanks(a,b) {
-    const known=knownOrder(a,b);
+function compareRanks(a,b,orders) {
+    const known=knownOrder(a,b,orders);
     if (known!==undefined) return known;
-    const compared=new Map(), stack=[];
+    const compared=orders ?? new Map(), stack=[];
     let result;
     for (;;) {
         if (result===undefined) stack.push({a,b,steps:orderOf(a,b,compared)});
@@ -226,7 +229,7 @@ function compareRanks(a,b) {
             stack.pop();
             if (!stack.length) return value;
             let memo=compared.get(job.a);
-            if (!memo) compared.set(job.a,memo=new Map());
+            if (!memo) compared.set(job.a,memo=orders ? new WeakMap() : new Map());
             memo.set(job.b,value);
             result=value;
         }

@@ -1,4 +1,4 @@
-// 有限阶投影 v3.0.0，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
+// 有限阶投影 v4.0.0，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
 (() => {
   // src/Ordinal.mjs
   var number = (value) => ({ kind: "number", value });
@@ -29,7 +29,7 @@
   var empty = { tag: 0, top: 0, args: [] };
   var ranks = /* @__PURE__ */ new WeakMap();
   var numberRank = { tag: 2, top: 2, args: [empty] };
-  var stronger = (x, y) => !x ? y : !y || compareRanks(x, y) >= 0 ? x : y;
+  var stronger = (x, y, orders) => !x ? y : !y || compareRanks(x, y, orders) >= 0 ? x : y;
   function pointTag(level, between = false) {
     if (level < 4) return 4 + level + (between ? 0.8 : 0);
     const tag = 2 * level + Number(between);
@@ -96,6 +96,7 @@
     if (!a || !b) return a ? 1 : -1;
     return compareRanks(a.label, b.label) || sign(!!b.side, !!a.side) || sign(a.band, b.band) || sign(a.above, b.above);
   }
+  var frameOrders = /* @__PURE__ */ new WeakMap();
   function makeFrame(body2, label, band, above, rest2, side = false) {
     const result = { body: body2, label, rest: rest2, side, band, above };
     const memo = /* @__PURE__ */ new Map();
@@ -130,12 +131,12 @@
           max = key;
           omit(key.excluded);
         } else {
-          max = stronger(memo.get(key.body), memo.get(key.rest));
+          max = stronger(memo.get(key.body), memo.get(key.rest), frameOrders);
           if (sameRange) max = { body: key.body, position: key.position, rest: key.rest, upper: max };
         }
       } else if (key && key !== minimalTicket) omit(key);
-      if (node.args) for (const arg of node.args) max = stronger(max, memo.get(arg));
-      memo.set(node, stronger(max, memo.get(node.lower)));
+      if (node.args) for (const arg of node.args) max = stronger(max, memo.get(arg), frameOrders);
+      memo.set(node, stronger(max, memo.get(node.lower), frameOrders));
       stack.pop();
     }
     result.upper = memo.get(body2);
@@ -192,10 +193,10 @@
     for (const arg of small.args) if ((yield [arg, large]) >= 0) return -order;
     return order;
   }
-  function compareRanks(a, b) {
-    const known = knownOrder(a, b);
+  function compareRanks(a, b, orders) {
+    const known = knownOrder(a, b, orders);
     if (known !== void 0) return known;
-    const compared = /* @__PURE__ */ new Map(), stack = [];
+    const compared = orders ?? /* @__PURE__ */ new Map(), stack = [];
     let result;
     for (; ; ) {
       if (result === void 0) stack.push({ a, b, steps: orderOf(a, b, compared) });
@@ -208,7 +209,7 @@
         stack.pop();
         if (!stack.length) return value;
         let memo = compared.get(job.a);
-        if (!memo) compared.set(job.a, memo = /* @__PURE__ */ new Map());
+        if (!memo) compared.set(job.a, memo = orders ? /* @__PURE__ */ new WeakMap() : /* @__PURE__ */ new Map());
         memo.set(job.b, value);
         result = value;
       }
@@ -695,8 +696,8 @@
       if (profile && same(quotient, s) && isZero(rest2)) profile.fixed = true;
       return;
     }
-    const fixed = level === 1 ? "OFP" : "αfp";
-    let name2 = fixed, step = times(edge3, s);
+    const fixed2 = level === 1 ? "OFP" : "αfp";
+    let name2 = fixed2, step = times(edge3, s);
     if (level === 1 && compare(t, power(edge3, natural(2))) >= 0) {
       const tower = power(edge3, edge3);
       name2 = compare(t, tower) >= 0 ? "M" : "I";
@@ -796,7 +797,7 @@
     for (const t of chain) highest.set(t, result);
     return result;
   }
-  var sequence = (at2, alternate) => ({ at: at2, alternate });
+  var sequence = (at3, alternate) => ({ at: at3, alternate });
   var hole = (bound, plug2 = (x) => x) => ({ bound, plug: plug2 });
   function mapSequence(seq, f) {
     return seq.bound ? hole(seq.bound, (x) => f(seq.plug(x))) : sequence((n) => f(seq.at(n)), seq.alternate && ((n) => f(seq.alternate(n))));
@@ -862,8 +863,8 @@
     if (isLimit(exponent2)) return mapSequence(decompose(exponent2, self2), (i) => power(base2, i));
     const prefix = power(base2, predecessor(exponent2));
     if (isOmega(base2)) {
-      const at2 = (n) => times(prefix, natural(n + 1));
-      return sequence(at2, (n) => successor(at2(n)));
+      const at3 = (n) => times(prefix, natural(n + 1));
+      return sequence(at3, (n) => successor(at3(n)));
     }
     return mapSequence(decompose(base2, self2), (i) => times(prefix, i));
   }
@@ -873,19 +874,19 @@
     const prev = isSuccessor(index) ? predecessor(index) : zero;
     if (name2 === "I" && (parameters2 || !isZero(order))) {
       const top = largestParameter(x);
-      const initial3 = compare(prev, top) > 0 ? successor(indexed(name2, prev, order, parameters2)) : boundary(top, 1);
-      return iterate(initial3, (y) => indexed("I", y));
+      const initial4 = compare(prev, top) > 0 ? successor(indexed(name2, prev, order, parameters2)) : boundary(top, 1);
+      return iterate(initial4, (y) => indexed("I", y));
     }
     const level = name2 === "αfp" ? 2 : 1;
-    let initial2 = first(level);
+    let initial3 = first(level);
     if (!isZero(prev)) {
       const prior = indexed(name2, prev, order);
-      initial2 = prior === prev ? boundary(prev, level) : successor(prior);
+      initial3 = prior === prev ? boundary(prev, level) : successor(prior);
     }
-    if (name2 === "I") return iterate(initial2, (y) => indexed("OFP", y));
-    if (name2 === "M" || name2 === "IFP") return iterate(initial2, (y) => indexed("I", y));
-    if (name2 === "MFP") return iterate(initial2, (y) => indexed("M", y));
-    return iterate(initial2, (y) => point(level, y));
+    if (name2 === "I") return iterate(initial3, (y) => indexed("OFP", y));
+    if (name2 === "M" || name2 === "IFP") return iterate(initial3, (y) => indexed("I", y));
+    if (name2 === "MFP") return iterate(initial3, (y) => indexed("M", y));
+    return iterate(initial3, (y) => point(level, y));
   }
   function projectionSequence(x) {
     const outer = [];
@@ -1166,17 +1167,17 @@
       else jobs.push({ scope: local, rest: terms(body(u)), at: 0, out: [], copies: coefficient(t) });
     }
   }
-  function template(path, root2, source, point3) {
+  function template(path, root2, source2, point3) {
     const out = [{ point: point3, before: zero }];
     let scope2 = { point: path[root2].point, image: point3 };
-    let next2 = source === root2 ? point3 : void 0;
+    let next2 = source2 === root2 ? point3 : void 0;
     for (let i = root2 + 1; i < path.length; i++) {
       const t = path[i], before = rebind(t.before, scope2);
       if (i === path.length - 1) out.push({ before });
       else {
         scope2 = enter(scope2, t.point);
         if (!scope2) throw new Error("最右侧投影离开了应当重绑的作用域");
-        if (i === source) next2 = scope2.image;
+        if (i === source2) next2 = scope2.image;
         out.push({ point: scope2.image, before });
       }
     }
@@ -1204,9 +1205,9 @@
       const last2 = extra ? apply(parent.point) : zero;
       return enclose(path, sum([parent.before, copies, last2]), 0, i - 2);
     }
-    const source = outside(path, i);
-    if (source < 0) throw new RangeError("末项引用的投影点在作用域外");
-    let root2 = source;
+    const source2 = outside(path, i);
+    if (source2 < 0) throw new RangeError("末项引用的投影点在作用域外");
+    let root2 = source2;
     if (end.point.level > 1) {
       while (root2 >= 0 && path[root2].point.level >= end.point.level) root2 = outside(path, root2);
       if (root2 < 0) throw new RangeError("找不到相邻低一族的外层投影");
@@ -1218,14 +1219,14 @@
     let value = zero;
     if (end.point.level === 1) {
       if (extra) value = apply(path[root2].point);
-      const t = path.slice(source);
+      const t = path.slice(source2);
       t[0] = { point: t[0].point, before: zero };
       for (let j = 0; j < n; j++) value = plug(t, value);
     } else {
       const copies = [];
-      let current = path[source].point;
+      let current = path[source2].point;
       for (let j = 0; j < n; j++) {
-        const t = template(path, root2, source, after(current, path[root2].point.level));
+        const t = template(path, root2, source2, after(current, path[root2].point.level));
         copies.push(t.out);
         current = t.next;
       }
@@ -1462,6 +1463,28 @@
   function projectionParts(s, arg) {
     return same(s, Omega) ? ["ψ(", arg, ")"] : ["ψ_{", s, "}(", arg, ")"];
   }
+  function fixedPoint(index) {
+    let s = alpha, k = index;
+    if (compare(index, alpha) >= 0) {
+      let lead = index;
+      while (lead) {
+        lead = unit(terms(lead)[0]);
+        if (!lead || lead.kind === "point" && lead.level === 2) break;
+        lead = lead.index ?? lead.exponent ?? lead.subscript;
+      }
+      if (lead && compare(index, lead) > 0) {
+        s = point(2, successor(lead.index));
+        k = difference(lead, index);
+      } else s = point(2, add(index, omega));
+    }
+    const out = ["ψ_{", s, "}(", boundary(s, 1), "·", s];
+    if (!isOne(k)) {
+      if (k.kind === "sum") out.push("·(", k, ")");
+      else out.push("·", k);
+    }
+    out.push(")");
+    return out;
+  }
   function parts(x, separate) {
     switch (x.kind) {
       case "number":
@@ -1484,6 +1507,7 @@
       }
       case "indexed": {
         const { name: name2 } = x;
+        if (name2 === "OFP") return fixedPoint(x.index);
         if (name2 === "I" && x.parameters) {
           const { place, middle } = x.parameters;
           const out = ["I(", x.order];
@@ -1495,7 +1519,7 @@
         }
         if (name2 === "I" && !isZero(x.order))
           return [name2, "(", x.order, ",", x.index, ")"];
-        if (isOne(x.index) && ["I", "M", "OFP", "IFP", "MFP", "αfp"].includes(name2)) return [name2];
+        if (isOne(x.index) && ["I", "M", "IFP", "MFP", "αfp"].includes(name2)) return [name2];
         return [name2, "_{", x.index, "}"];
       }
       case "power": {
@@ -2418,6 +2442,7 @@
     return compare(quotient, alphaBoundary) >= 0 || compare(rest2, alphaBoundary) >= 0;
   }
   var secondUnits = {
+    OFP: times(secondBoundary3, secondAlpha),
     I: power(secondBoundary3, natural(2)),
     M: power(secondBoundary3, secondBoundary3)
   };
@@ -2431,7 +2456,7 @@
     if (!step || compare(base2, alphaBoundary) <= 0) return;
     let start = ordinary2 ? alphaBoundary.index : alpha, prefix = zero;
     const first4 = baseOf(unit(terms(base2.index)[0]));
-    if (!same(base2.index, first4) && first4.kind === "indexed" && (ordinary2 || base2.name === "I" && first4.name === "M")) {
+    if (!same(base2.index, first4) && first4.kind === "indexed" && (ordinary2 || base2.name === "OFP" && (first4.name === "I" || first4.name === "M") || base2.name === "I" && first4.name === "M")) {
       const before = secondArgument(first4);
       if (before) {
         start = first4;
@@ -2504,9 +2529,9 @@
   }
   function reopen(t, point3, inside = false) {
     const [high, low] = split2(t, point3);
-    const initial2 = !inside && same(high, point3);
-    const head = initial2 ? secondAlpha : project(secondAlpha, moveSelf(high, point3));
-    const tail2 = mapArithmetic(low, (u) => u.kind === "projection" && same(u.subscript, point3) ? reopen(u.argument, point3, !initial2) : u);
+    const initial3 = !inside && same(high, point3);
+    const head = initial3 ? secondAlpha : project(secondAlpha, moveSelf(high, point3));
+    const tail2 = mapArithmetic(low, (u) => u.kind === "projection" && same(u.subscript, point3) ? reopen(u.argument, point3, !initial3) : u);
     return times(head, omegaPower(tail2));
   }
   function closeAgain(x, point3) {
@@ -3033,6 +3058,20 @@
     }
     return join(out);
   }
+  function initialSuccessor(s, argument, reading) {
+    if (s.kind !== "point" || s.level !== 2 || !isOne(s.index)) return argument;
+    const outer = terms(argument), head = outer[0];
+    if (head?.kind !== "projection" || !same(head.subscript, second2)) return argument;
+    const inner = terms(head.argument), n = inner.at(-1);
+    const finite = n?.kind === "number", end = inner.at(finite ? -2 : -1);
+    if (!end || unit(end).kind !== "point" || !same(unit(end), edge2)) return argument;
+    if (reading && !finite) invalid2();
+    const count = finite ? BigInt(n.value) : 0n;
+    const prefix = finite ? inner.slice(0, -1) : inner.slice();
+    const copies = count + (reading ? -1n : 1n);
+    if (copies) prefix.push(natural(copies));
+    return join([call(second2, join(prefix)), ...outer.slice(1)]);
+  }
   function explicit(value, slot, replacement) {
     const out = [], todo = [value];
     while (todo.length) {
@@ -3047,7 +3086,7 @@
       } else if (x.kind === "multiple") todo.push("·" + x.value, x.unit);
       else if (x.kind === "projection" && x !== upper) {
         out.push(same(x.subscript, Omega) ? "ψ(" : "ψ_{" + print(x.subscript) + "}(");
-        todo.push(")", x.argument);
+        todo.push(")", initialSuccessor(x.subscript, x.argument, false));
       } else if (x.kind === "factor") {
         if (!isOne(x.base)) out.push(print(x.base), "·");
         if (isOne(x.exponent)) out.push("ω");
@@ -3064,7 +3103,7 @@
   }
   var literalOps = (leaf) => ({
     sum: (xs) => sum2(xs.map((x) => leaf(plain(x)))),
-    project: (s, a) => call(s, leaf(plain(a))),
+    project: (s, a) => call(s, initialSuccessor(s, leaf(plain(a)), true)),
     power: (b, e) => isOmega(b) ? power2(leaf(plain(e))) : invalid2(),
     times: (a, b) => {
       if (b.kind === "number") return multiple(unit(leaf(plain(a))), coefficient(a) * BigInt(b.value));
@@ -3260,10 +3299,15 @@
   var lower = after(Omega, 1);
   var last = (t) => unit(terms(t).at(-1));
   var point2 = (t, s) => t.kind === "projected" && !comparePoints(t.subscript, s);
-  function replaceIndex(x, replacement, read) {
+  function replaceIndex(x, replacement, read, closing = false) {
     const trail = [];
     let v = x;
     while (true) {
+      if (closing && read && same(unit(v), alpha)) {
+        replacement = add(multiple(alpha, coefficient(v) - 1n), replacement);
+        break;
+      }
+      if (closing && principal2(baseOf(v), second2)) return;
       if (v.kind === "sum") {
         trail.push(v);
         v = v.terms.at(-1);
@@ -3274,7 +3318,7 @@
         trail.push(v);
         v = v.argument;
       } else if (v.kind === "point" && v.level === 1 || v.kind === "indexed") {
-        if (read ? compare(v, Omega) > 0 && compare(v, D2) < 0 : same(v, Omega)) break;
+        if (read ? !closing && compare(v, Omega) > 0 && compare(v, D2) < 0 : same(v, Omega)) break;
         if (v.kind === "indexed") return;
         trail.push(v);
         v = v.index;
@@ -3301,13 +3345,21 @@
     }
     return point2(t, lower);
   }
-  function iterate2(limit, n) {
+  function iterate2(limit, n, variant) {
     if (isOmega(n)) return limit;
     const index = Number(n.value) - 1;
     if (index > 4294967295) throw new RangeError("展开 Ω 下标所需的作用域数超过 JS 数组长度");
-    return fundamental2(limit, index);
+    return fundamental2(limit, index, variant);
   }
   function readLifted(x, read) {
+    const product2 = readProduct(x, read);
+    if (product2) return product2;
+    const closed2 = replaceIndex(x, Omega, true, true);
+    if (closed2) {
+      const u = fromParameters(read(closed2.value));
+      if (highArgument(u) && openEnd(u.argument) && !point2(last(u.argument.argument), lower))
+        return parameters(root(sum([u.argument.argument, one])));
+    }
     const cut = replaceIndex(x, Omega, true);
     if (!cut) return;
     const original = cut.original, stem = read(cut.value);
@@ -3379,9 +3431,88 @@
   }
   var root = (a) => apply(Omega, apply(alpha, a));
   var principal2 = (x, s) => x.kind === "projection" && same(x.subscript, s);
-  var higher = (x) => x && name(unit(x)).level > alpha.level;
+  var aboveSecond = (t) => point2(t, second2) && !isZero(t.argument) && comparePoints(name(unit(exposed(t)[0])), second2) > 0;
+  var higher = (x) => x && (name(unit(x)).level > alpha.level || aboveSecond(unit(x)));
   var exposed = (x) => terms(body(x));
   var collapse2 = (s, a) => ({ kind: "projection", subscript: s, argument: a });
+  function highArgument(term) {
+    if (!point2(term, Omega) || !point2(term.argument, alpha)) return;
+    const parts2 = exposed(term.argument);
+    if (parts2.length && comparePoints(name(unit(parts2[0])), alpha) > 0) return parts2;
+  }
+  function writeProduct(term, render2) {
+    const parts2 = highArgument(term);
+    if (!parts2 || parts2.length < 2) return;
+    const tail2 = parts2.at(-1), finite = tail2.kind === "number" ? tail2 : zero;
+    const body2 = isZero(finite) ? parts2 : parts2.slice(0, -1);
+    const part = body2.at(-1), slot = unit(part);
+    if (!point2(slot, lower)) {
+      if (!isOne(finite) || !openEnd(apply(alpha, join(body2)))) return;
+      const stem2 = render2(root(join(body2)));
+      return replaceIndex(stem2, alpha, false, true)?.value;
+    }
+    const copies = coefficient(part), arg = slot.argument;
+    if (isZero(arg) && copies === 1n && isZero(finite)) return;
+    if (!isZero(arg) && (copies !== 1n || !isZero(finite))) return;
+    const prefix = join(body2.slice(0, -1));
+    let stem = render2(root(prefix));
+    if (!point2(last(prefix), lower) && openEnd(apply(alpha, prefix)))
+      stem = replaceIndex(stem, alpha, false, true)?.value ?? stem;
+    if (!principal2(stem, Omega) || !principal2(stem.argument, alpha)) return;
+    const b = stem.argument;
+    let y;
+    if (isZero(arg)) y = isZero(finite) ? times(power(b, natural(copies)), Omega) : times(power(b, natural(copies + 1n)), omegaPower(finite));
+    else if (isOne(arg)) y = power(b, omega);
+    else if (point2(arg, lower) && isZero(arg.argument)) y = power(b, Omega);
+    else if (point2(arg, after(lower, 1)) && isZero(arg.argument)) y = collapse2(alpha, add(b.argument, D2));
+    else if (point2(arg, alpha) && isZero(arg.argument)) y = collapse2(alpha, add(b.argument, times(D2, omega)));
+    if (y) return collapse2(Omega, y);
+  }
+  function readProduct(x, read) {
+    if (!principal2(x, Omega)) return;
+    const y = x.argument, b = baseOf(y);
+    if (!principal2(b, alpha)) return;
+    const exp = terms(log(y)), lead = exp[0];
+    let stem = b, tail2, follow;
+    if (principal2(y, alpha)) {
+      const ts = terms(y.argument), last2 = ts.at(-1);
+      if (ts.length < 2 || same(ts[0], self)) return;
+      if (same(last2, D2) || same(last2, alpha)) tail2 = apply(lower, apply(after(lower, 1)));
+      else if (same(last2, times(D2, omega))) {
+        if (compare(ts[0], self) < 0) return;
+        const branch = readHead(unit(ts.at(-2)));
+        if (branch && endsAtAlpha(branch)) return;
+        tail2 = apply(lower, apply(alpha));
+      } else return;
+      stem = project(alpha, join(ts.slice(0, -1)));
+    } else if (same(y, power(b, omega))) tail2 = apply(lower, one);
+    else if (same(y, power(b, Omega))) tail2 = apply(lower, apply(lower));
+    else if (same(unit(lead), b)) {
+      const n = coefficient(lead), end = exp[1];
+      if (exp.length === 1 && n === 2n) {
+        tail2 = apply(lower);
+        follow = b;
+      } else if (exp.length === 2 && n > 1n && end.kind === "number")
+        tail2 = sum([multiple(apply(lower), n - 1n), end]);
+      else if (exp.length === 2 && n > 1n && same(end, Omega))
+        tail2 = multiple(apply(lower), n);
+      else if (exp.length === 2 && n === 1n && principal2(end, alpha) && compare(end.argument, self) >= 0) {
+        tail2 = apply(lower);
+        follow = end;
+      }
+    }
+    if (!tail2) return;
+    const closed2 = project(Omega, stem);
+    const cut = replaceIndex(closed2, Omega, true);
+    if (cut?.original.kind === "point" && isOmega(cut.original.index) && liftedValue(read(cut.value), cut.original.index)) return;
+    const start = fromParameters(read(closed2));
+    if (!highArgument(start)) return;
+    const body2 = apply(alpha, sum([start.argument.argument, tail2]));
+    if (!follow) return parameters(apply(Omega, body2));
+    const next2 = follow === stem ? start : fromParameters(read(project(Omega, follow)));
+    if (point2(next2, Omega) && point2(next2.argument, alpha) && compare2(next2.argument, body2) <= 0)
+      return parameters(apply(Omega, sum([body2, next2.argument])));
+  }
   function alphaBody(x) {
     if (!principal2(x, Omega) || isZero(x.argument)) return;
     const y = x.argument, b = baseOf(y);
@@ -3395,8 +3526,7 @@
       if (a.length === 1) return false;
       v = unit(a.at(-2));
     }
-    while (!isZero(body(v))) v = last(body(v));
-    return name(v).level === alpha.level;
+    return endsAtAlpha(v);
   }
   function scalar(v) {
     return add(...terms(v).map((t) => {
@@ -3415,26 +3545,498 @@
       return multiple(a, coefficient(t));
     }));
   }
-  function writeReturn(term, render2) {
-    if (!point2(term, Omega) || !point2(term.argument, alpha)) return;
-    const xs = exposed(term.argument);
+  var beta2 = first(3);
+  var initial2 = point(2, omega);
+  var nextSelf2 = after(self, 1);
+  var at2 = (s, t) => !comparePoints(s, t);
+  function weight(s, origin2) {
+    if (atStart(s)) return one;
+    if (at2(s, lower)) return Omega;
+    if (at2(s, alpha)) return D2;
+    if (at2(s, self)) return second2;
+    if (at2(s, second2)) return boundary(origin2, 1);
+    if (same(origin2, second2)) {
+      if (s.level === 2 && s.index.kind === "number") return boundary(s, 1);
+      const anchor3 = anchor(s);
+      if (anchor3?.level === 2 && at2(s, after(anchor3, 1))) return after(anchor3, 2);
+    }
+  }
+  function source(base2, origin2) {
+    if (isOmega(base2)) return Omega;
+    if (same(base2, Omega)) return lower;
+    if (same(base2, D2)) return alpha;
+    if (same(base2, second2)) return self;
+    if (same(base2, boundary(origin2, 1))) return second2;
+    if (same(origin2, second2) && base2.kind === "point") {
+      const t = base2.level === 1 ? anchor(base2) : base2;
+      if (t?.level !== 2 || t.index.kind !== "number" || compare(t, third) < 0) return;
+      if (base2.level === 1 && same(base2, boundary(t, 1))) return t;
+      if (base2.level === 2) return after(point(2, predecessor(t.index)), 1);
+    }
+  }
+  var third = after(second2, 2);
+  var afterOrigin = (origin2) => same(origin2, second2) ? third : point(1, add(origin2, natural(2)));
+  function raisedFactor(x, origin2) {
+    const s = name(x);
+    if (!at2(s, alpha) && !at2(s, second2)) return;
+    const anchor3 = at2(s, alpha) ? alpha : origin2;
+    if (point2(x.argument, beta2)) {
+      const arg = headValue(x.argument);
+      if (!arg) return;
+      if (compare(anchor3, initial2) < 0) return project(after(s, 2), arg);
+      if (arg.kind === "point" && arg.level === 2) return point(2, add(anchor3.index, arg.index));
+      return;
+    }
+    let y = x, n = 1;
+    while (point2(y.argument, after(y.subscript, 2))) {
+      y = y.argument;
+      n++;
+    }
+    if (n > 1 && isZero(y.argument)) return point(1, add(anchor3, natural(n)));
+    if (point2(y.argument, after(y.subscript, 1)) && isZero(y.argument.argument)) {
+      if (n === 1 && at2(s, alpha)) return project(second2, second2);
+      if (n === 1 && same(anchor3, second2)) return project(third, third);
+      if (compare(anchor3, initial2) >= 0) return point(2, add(anchor3.index, natural(n)));
+      const u = point(1, add(anchor3, natural(n + 1)));
+      return project(u, u);
+    }
+  }
+  function readRise(x, origin2) {
+    if (x.kind === "projection" && compare(x.argument, initial2) >= 0 && (principal2(x, second2) || principal2(x, third) && same(origin2, second2))) {
+      const arg = readHead(x.argument);
+      if (arg && point2(arg, beta2)) return apply(principal2(x, second2) ? alpha : second2, arg);
+    }
+    if (x.kind !== "point") return;
+    if (x.level === 2 && x.index.kind === "multiple" && compare(origin2, initial2) >= 0 && same(unit(x.index), origin2.index)) {
+      const inner = point(2, difference(origin2.index, x.index));
+      const arg = readHead(inner);
+      if (arg && point2(arg, beta2)) return apply(second2, arg);
+      return;
+    }
+    if (x.index.kind !== "sum") return;
+    const [base2, offset2] = x.index.terms;
+    if (x.index.terms.length !== 2 || offset2.kind !== "number") return;
+    const def = x.level === 1 && same(base2, alpha) ? alpha : x.level === 1 && same(base2, origin2) || x.level === 2 && compare(origin2, initial2) >= 0 && same(base2, origin2.index) ? second2 : void 0;
+    if (!def || x.level === 1 && isOne(offset2)) return;
+    const n = Number(offset2.value);
+    if (n > 4294967295) throw new RangeError("展开 Ω 下标所需的作用域数超过 JS 数组长度");
+    const top = n + Number(def.index.value) - 1;
+    const end = point(2, natural(top));
+    let y = apply(end, x.level === 1 ? zero : apply(after(end, 1)));
+    for (let i = top - 1; i >= def.index.value; i--) y = apply(point(2, natural(i)), y);
+    return y;
+  }
+  function factorValue(x, origin2, scope2, final = true) {
+    if (point2(x, beta2)) return headValue(x, scope2, final);
+    const raised = raisedFactor(x, origin2);
+    if (raised) return raised;
+    const s = name(x), arg = body(x);
+    let base2 = weight(s, origin2);
+    if (scope2 && !anchor(scope2.current)) {
+      if (at2(s, scope2.next)) {
+        if (final && isZero(arg)) {
+          scope2.used = true;
+          return collapse2(alpha, scope2.entry);
+        }
+        base2 = alpha;
+      }
+      if (at2(s, scope2.current)) {
+        if (isZero(arg)) return Omega;
+        if (point2(arg, alpha)) {
+          const body2 = prefixValue(arg.argument, scope2);
+          if (body2) return project(alpha, body2);
+        }
+      }
+    } else if (!scope2 && at2(s, lower) && (!final || !isZero(arg))) base2 = alpha;
+    if (!base2) return;
+    if (!isZero(arg) && arg.kind === "projected" && isZero(arg.argument) && point2(arg, after(s, 1))) {
+      if (at2(s, self)) return boundary(origin2, 1);
+      if (same(base2, alpha)) return project(D2, D2);
+    }
+    const power3 = factorExponent(exposed(x), origin2, scope2, final, s);
+    if (power3) return times(base2, omegaPower(power3));
+  }
+  function factorExponent(parts2, origin2, scope2, final, parent) {
+    const out = [];
+    for (let i = 0; i < parts2.length; i++) {
+      const part = parts2[i], child2 = unit(part), n = coefficient(part);
+      if (parent && comparePoints(name(child2), parent) > 0) return;
+      const open2 = final && i + 1 === parts2.length;
+      const value = factorValue(child2, origin2, scope2, open2);
+      if (!value) return;
+      if (open2 && n > 1n && point2(child2, scope2 ? scope2.next : lower) && isZero(child2.argument))
+        out.push(multiple(alpha, n - 1n), value);
+      else out.push(multiple(value, n));
+    }
+    return add(...out);
+  }
+  function readFactor(x, origin2, scope2) {
+    const rise = readRise(x, origin2);
+    if (rise) return rise;
+    const base2 = baseOf(x);
+    let s = source(base2, origin2);
+    const local = scope2 && !anchor(scope2.current);
+    if (same(base2, alpha)) s = local ? scope2.next : lower;
+    if (local) {
+      if (same(base2, Omega)) s = scope2.current;
+      if (principal2(x, alpha)) {
+        if (compare(x.argument, scope2.entry) >= 0) {
+          if (scope2.used) return;
+          const follow = difference(scope2.entry, x.argument);
+          if (!isZero(follow)) scope2.follow = follow;
+          scope2.used = true;
+          return apply(scope2.next);
+        }
+        const body2 = readPrefix(x.argument, void 0, scope2);
+        if (body2) return apply(scope2.current, apply(alpha, body2));
+      }
+    }
+    if (x.kind === "projection" && same(x.subscript, x.argument)) {
+      const bound = x.subscript;
+      const parent = same(bound, D2) ? local ? scope2.next : lower : same(bound, second2) ? alpha : same(bound, afterOrigin(origin2)) ? second2 : void 0;
+      if (parent) return apply(parent, apply(after(parent, 1)));
+    }
+    if (!s && base2.kind === "point" && base2.level === 2 && compare(base2, initial2) >= 0)
+      return readHead(x, scope2);
+    if (!s) return;
+    const exponent2 = atStart(s) ? log(x) : difference(base2, log(x));
+    const children2 = [];
+    for (const part of terms(exponent2)) {
+      const y = readFactor(unit(part), origin2, scope2);
+      if (!y || comparePoints(name(y), s) > 0) return;
+      children2.push(multiple(y, coefficient(part)));
+    }
+    return apply(s, sum(children2));
+  }
+  function readHigherPoint(x, scope2) {
+    let base2 = baseOf(x);
+    const owner = base2.kind === "point" && base2.level === 1 && anchor(base2);
+    if (owner?.level === 2 && owner.index.kind === "number" && !isOne(owner.index) && same(base2, after(owner, 1))) {
+      const power3 = difference(base2, log(x));
+      base2 = boundary(after(owner, 2), 1);
+      x = times(base2, omegaPower(power3));
+    }
+    const s = source(base2, second2);
+    if (!s || comparePoints(s, second2) <= 0) return;
+    const p = difference(base2, log(x));
+    let t;
+    if (s.level === 1 && !isZero(p) && compare(p, base2) < 0) {
+      const extra = readFactors(p, second2, scope2);
+      if (!extra) return;
+      t = sum([apply(s), extra]);
+    } else t = readFactor(x, second2, scope2);
+    if (!t) return;
+    const anchor3 = anchor(s) ?? point(2, predecessor(s.index));
+    for (let n = BigInt(anchor3.index.value); n > 1n; n--) t = apply(point(2, natural(n)), t);
+    return t;
+  }
+  function headValue(x, scope2, final = true) {
+    if (aboveSecond(x)) {
+      let t = x;
+      while (t.argument.kind === "projected" && point2(t.argument, after(t.subscript, 2)) && !isZero(t.argument.argument) && comparePoints(name(unit(exposed(t.argument)[0])), t.argument.subscript) > 0) t = t.argument;
+      const parts3 = exposed(t);
+      if (parts3.length > 1 && name(unit(parts3[0])).level === 1) {
+        const start = factorValue(unit(parts3[0]), second2, scope2, false);
+        const exp = factorExponent(parts3.slice(1), second2, scope2, final);
+        if (start && exp) return times(multiple(start, coefficient(parts3[0])), omegaPower(exp));
+        return;
+      }
+      return factorExponent(parts3, second2, scope2, final);
+    }
+    if (!point2(x, beta2)) return factorValue(x, second2, scope2, final);
+    const parts2 = exposed(x), index = [one];
     let i = 0;
-    while (higher(xs[i])) i++;
-    if (!i || i === xs.length) return;
-    const head = alphaBody(render2(root(join(xs.slice(0, i)))));
-    if (!head) return;
+    for (; i < parts2.length && point2(unit(parts2[i]), beta2); i++) {
+      const inner = exposed(unit(parts2[i]));
+      const value = factorExponent(inner, second2, scope2, final && i + 1 === parts2.length);
+      if (!value) return;
+      index.push(multiple(omegaPower(value), coefficient(parts2[i])));
+    }
+    const base2 = point(2, omegaPower(add(...index)));
+    const exponent2 = factorExponent(parts2.slice(i), base2, scope2, final);
+    if (exponent2) return times(base2, omegaPower(exponent2));
+  }
+  function readFactors(x, origin2, scope2) {
+    const parts2 = [];
+    for (const t of terms(x)) {
+      const y = readFactor(unit(t), origin2, scope2);
+      if (!y) return;
+      parts2.push(multiple(y, coefficient(t)));
+    }
+    return sum(parts2);
+  }
+  function readHead(x, scope2) {
+    let base2 = baseOf(x);
+    if (compare(base2, initial2) < 0) {
+      if (compare(base2, edge2) > 0) return readHigherPoint(x, scope2);
+      const y = readFactor(x, second2, scope2);
+      if (y && (point2(y, self) || point2(y, second2))) return y;
+      return;
+    }
+    if (base2.kind === "point" && base2.level === 1 && base2.index.kind === "sum") base2 = base2.index.terms[0];
+    if (base2.kind !== "point" || base2.level !== 2) return;
+    if (base2.index.kind === "sum" || base2.index.kind === "multiple") base2 = point(2, unit(terms(base2.index)[0]));
+    if (!same(omegaPower(log(base2.index)), base2.index) || compare(base2, initial2) < 0) return;
+    const out = [];
+    for (const t of terms(difference(one, log(base2.index)))) {
+      const body2 = readFactors(log(unit(t)), second2, scope2);
+      if (!body2) return;
+      out.push(multiple(apply(beta2, body2), coefficient(t)));
+    }
+    const extra = readFactors(difference(base2, log(x)), base2, scope2);
+    if (extra) return apply(beta2, sum([...out, extra]));
+  }
+  function endsAtAlpha(x) {
+    while (!isZero(body(x))) x = last(body(x));
+    return name(x).level === alpha.level;
+  }
+  function readPrefix(head, read, scope2) {
+    const out = [];
+    for (const term of terms(head)) {
+      const a = unit(term);
+      let branch = readHead(a, scope2);
+      if (!branch && !read) return;
+      if (!branch) {
+        const call2 = fromParameters(read(project(Omega, project(alpha, a))));
+        if (!point2(call2, Omega) || !point2(call2.argument, alpha)) return;
+        branch = call2.argument.argument;
+        if (branch.kind !== "projected" || !higher(branch)) return;
+      }
+      if (!out.length && !higher(branch)) return;
+      out.push(multiple(branch, coefficient(term)));
+    }
+    return sum(out);
+  }
+  function prefixValue(t, scope2, final = true) {
+    const parts2 = terms(t), out = [];
+    for (let i = 0; i < parts2.length; i++) {
+      const part = parts2[i], x = unit(part), n = coefficient(part);
+      const open2 = final && i + 1 === parts2.length;
+      const v = headValue(x, scope2, open2);
+      if (!v) return;
+      if (open2 && n > 1n && scope2) {
+        const earlier2 = headValue(x, scope2, false);
+        if (!earlier2) return;
+        out.push(multiple(earlier2, n - 1n), v);
+      } else out.push(multiple(v, n));
+    }
+    return add(...out);
+  }
+  function endsAt(t, s) {
+    while (!isZero(t)) {
+      const x = last(t);
+      if (isZero(body(x))) return point2(x, s);
+      t = body(x);
+    }
+    return false;
+  }
+  function writeLayer(tail2, head, scope2) {
+    if (isZero(tail2)) return times(D2, omega);
+    const parts2 = terms(tail2);
+    let k = parts2.length;
+    while (k && name(unit(parts2[k - 1])).level === 1 && !anchor(name(unit(parts2[k - 1])))) k--;
+    const body2 = join(parts2.slice(0, k));
+    if (!k) return;
+    const argument = prefixValue(body2, scope2, k === parts2.length);
+    if (!argument || compare(argument, third) < 0 || compare(argument, head) >= 0) return;
+    let shift = factorExponent(parts2.slice(k), second2, scope2, true);
+    if (!shift) return;
+    if (parts2[k]?.kind === "number" && endsAt(body2, scope2.next)) shift = predecessor(shift);
+    return times(collapse2(second2, argument), omegaPower(shift));
+  }
+  function readLayer(v, scope2, read) {
+    const base2 = baseOf(v);
+    if (!principal2(base2, second2)) return;
+    const argument = readPrefix(base2.argument, read, scope2);
+    if (!argument) return;
+    const closes = !scope2.used && endsAt(argument, scope2.next);
+    const shift = difference(base2, log(v));
+    const extra = readFactors(shift, second2, scope2);
+    if (!extra || terms(extra).some((t) => name(unit(t)).level !== 1)) return;
+    const unit2 = closes && extra.kind === "number" ? one : zero;
+    return sum([argument, unit2, extra]);
+  }
+  function writeReopened(term) {
+    const path = spine(term);
+    for (let i = 2; i + 1 < path.length; i++) {
+      const x = path[i], y = path[i + 1];
+      if (x.point.level !== 1 || y.point.level !== 2 || !at2(after(x.point, 2), y.point)) continue;
+      const limit = enclose(path, sum([x.before, apply(y.point)]), 0, i - 1);
+      const prefix = limit.argument.argument;
+      if (comparePoints(name(last(prefix)), alpha) <= 0) continue;
+      const head = prefixValue(prefix);
+      if (!head) continue;
+      const source2 = outside(spine(limit), i);
+      if (source2 < 0 || !at2(after(path[source2].point, 1), x.point)) continue;
+      let j = i;
+      while (j + i + 1 < path.length && at2(path[j + i].point, after(path[j + source2].point, 1)) && path[j + i + 1].point.level === 2) j += i;
+      const copies = multiple(collapse2(second2, head), BigInt(j / i - 1));
+      const entry = add(head, copies), next2 = after(path[j + source2].point, 1);
+      const slots = terms(enclose(path, zero, j + 1));
+      let value = zero;
+      for (let k = slots.length - 1; k >= 0; k--) {
+        const slot = unit(slots[k]);
+        if (!point2(slot, path[j + 1].point)) return;
+        for (let n = coefficient(slots[k]); n > 0n; n--) {
+          const scope2 = { current: path[j].point, next: next2, entry: add(entry, value) };
+          const layer = writeLayer(slot.argument, head, scope2);
+          if (!layer || !scope2.used && !isZero(value)) return;
+          value = layer;
+        }
+      }
+      return collapse2(Omega, collapse2(alpha, add(entry, value)));
+    }
+  }
+  function readReopened(prefix, head, tail2, read) {
+    if (!tail2.length || tail2.length > 2 || !endsAtAlpha(last(prefix))) return;
+    const part = tail2.at(-1), v = unit(part), base2 = baseOf(v);
+    const start = same(v, times(D2, omega)) && coefficient(part) === 1n;
+    if (!start && !(principal2(base2, second2) && compare(base2.argument, head) < 0)) return;
+    let n = 1n;
+    if (tail2.length === 2) {
+      const t = unit(tail2[0]);
+      if (!principal2(t, second2) || !same(t.argument, head)) return;
+      n += coefficient(tail2[0]);
+    }
+    const limit = root(prefix), width = spine(limit).length - 1;
+    const copy = iterate2(limit, natural(n + 1n), "alter");
+    const path = spine(copy), i = Number(n) * width;
+    if (!path[i + 1] || path[i + 1].point.level !== 2) return;
+    if (coefficient(part) !== 1n) return;
+    const layers = [];
+    const entry = add(head, ...tail2.slice(0, -1));
+    let value = v;
+    do {
+      const scope2 = { current: path[i].point, next: path.at(-1).point, entry };
+      const body2 = same(value, times(D2, omega)) ? zero : readLayer(value, scope2, read);
+      if (!body2) return;
+      append2(layers, apply(path[i + 1].point, body2));
+      value = scope2.follow;
+    } while (value);
+    return parameters(enclose(path, join(layers), 0, i));
+  }
+  function digitPower(digits2, closes) {
+    const e = scalar(powers(digits2));
+    return add(closes ? one : zero, closesDigit(digits2) ? successor(e) : e);
+  }
+  function readDigits(e, closes, readPowers) {
+    if (closes && isZero(e)) return;
+    const power3 = closes ? difference(one, e) : e;
+    const digits2 = fromPowers(readPowers(power3));
+    if (!closesDigit(digits2)) return digits2;
+    if (isSuccessor(power3)) return fromPowers(readPowers(predecessor(power3)));
+  }
+  var firstFixed = times(edge2, second2);
+  var firstInaccessible2 = power(edge2, natural(2));
+  var fixed = (x) => x.kind === "indexed" && x.name === "OFP";
+  var inaccessible2 = (x) => x.kind === "indexed" && x.name === "I" && !x.parameters && isZero(x.order);
+  function writeInterval(xs) {
+    let i = 0, base2, closes = false;
+    const first4 = unit(xs[0]);
+    if (point2(first4, self)) {
+      if (coefficient(xs[0]) !== 1n) return;
+      if (point2(first4.argument, nextSelf2) || point2(first4.argument, second2)) {
+        if (xs.length !== 1 || !isZero(first4.argument.argument)) return;
+        return add(self, point2(first4.argument, nextSelf2) ? D2 : times(D2, omega));
+      }
+      if (!isZero(first4.argument)) return;
+      base2 = second2;
+      i++;
+    } else if (point2(first4, second2)) {
+      const parts2 = [];
+      while (i < xs.length && point2(unit(xs[i]), second2)) {
+        const t = unit(xs[i]);
+        if (!isZero(t.argument) && comparePoints(name(unit(exposed(t)[0])), second2) > 0) return;
+        const v = factorValue(t, second2, void 0, i + 1 === xs.length);
+        if (!v || compare(v, edge2) < 0) return;
+        parts2.push(multiple(v, coefficient(xs[i])));
+        i++;
+      }
+      const argument = add(...parts2);
+      base2 = project(second2, argument);
+      closes = endsAtAlpha(unit(xs[i - 1]));
+      if (i === xs.length && !closes && fixed(base2)) {
+        const { quotient, rest: rest3 } = divide(argument, firstInaccessible2);
+        if (same(rest3, firstFixed)) base2 = project(second2, times(firstInaccessible2, successor(quotient)));
+      }
+    } else return;
     let j = i;
     while (j < xs.length && point2(unit(xs[j]), alpha)) j++;
-    let value;
-    if (i === j) {
-      const n = repeated(xs[i], true);
-      if (!n || isOmega(n) || i + 1 !== xs.length) return;
-      value = multiple(collapse2(second2, head), BigInt(n.value) - 1n);
+    if (j < xs.length && comparePoints(name(unit(xs[j])), alpha) > 0) return;
+    let shift = digitPower(join(xs.slice(i, j)), closes);
+    if (same(base2, second2)) shift = mapArithmetic(shift, (t) => principal2(t, second2) && same(t.argument, second2) ? second2 : t);
+    const rest2 = scalar(parameters(join(xs.slice(j))));
+    return add(times(base2, omegaPower(shift)), rest2);
+  }
+  function readInterval(body2, readPowers, readRest) {
+    const parts2 = terms(body2), term = parts2[0];
+    if (!term || coefficient(term) !== 1n) return;
+    const base2 = baseOf(term), shift = difference(base2, log(term));
+    let prefix, closes = false;
+    if (same(base2, second2)) prefix = apply(self);
+    else {
+      if (compare(base2, self) < 0 || compare(base2, second2) >= 0) return;
+      let argument = secondArgument(base2);
+      if (!argument || compare(argument, edge2) < 0) return;
+      if (inaccessible2(base2) && isZero(shift)) {
+        const { quotient, rest: rest3 } = divide(argument, firstInaccessible2);
+        if (isSuccessor(quotient) && isZero(rest3))
+          argument = add(times(firstInaccessible2, predecessor(quotient)), firstFixed);
+      }
+      prefix = readFactors(argument, second2);
+      if (!prefix || terms(prefix).some((t) => !point2(unit(t), second2))) return;
+      closes = endsAtAlpha(last(prefix));
+      if (closes && isZero(shift) && same(base2, self)) {
+        const rest3 = join(parts2.slice(1));
+        const next2 = same(rest3, times(D2, omega)) ? second2 : isZero(rest3) || same(rest3, D2) || same(rest3, alpha) ? nextSelf2 : void 0;
+        if (next2) return parameters(root(apply(self, apply(next2))));
+      }
+    }
+    const digits2 = readDigits(shift, closes, readPowers);
+    if (!digits2) return;
+    const rest2 = readRest(join(parts2.slice(1)));
+    const before = parameters(root(sum([prefix, digits2])));
+    return call(Omega, call(alpha, sum2([before.argument.argument, rest2])));
+  }
+  function writeReturn(term, render2) {
+    if (!point2(term, Omega) || !point2(term.argument, alpha)) return;
+    const product2 = writeProduct(term, render2);
+    if (product2) return product2;
+    const xs = exposed(term.argument);
+    if (!xs.length) return;
+    if (!higher(xs[0])) {
+      const value2 = writeInterval(xs);
+      if (value2) return collapse2(Omega, collapse2(alpha, value2));
+      return;
+    }
+    const reopened = writeReopened(term);
+    if (reopened) return reopened;
+    const heads = [];
+    let i = 0;
+    while (i < xs.length && comparePoints(name(unit(xs[i])), alpha) > 0) {
+      const a = unit(xs[i]);
+      let v = headValue(a, void 0, i + 1 === xs.length && coefficient(xs[i]) === 1n);
+      if (!v) {
+        if (!higher(a) || xs.length === 1) return;
+        v = alphaBody(render2(root(a)));
+        if (!v) return;
+      }
+      heads.push(multiple(v, coefficient(xs[i])));
+      i++;
+    }
+    const head = add(...heads);
+    const closes = endsAtAlpha(unit(xs[i - 1]));
+    let j = i;
+    while (j < xs.length && point2(unit(xs[j]), alpha)) j++;
+    let value = zero;
+    const n = i === j && xs[i] && repeated(xs[i], true);
+    if (n && !isOmega(n) && i + 1 === xs.length) {
+      const unit2 = collapse2(second2, head);
+      value = multiple(closes ? times(unit2, omega) : unit2, BigInt(n.value) - 1n);
       j++;
-    } else {
+    } else if (i < j || closes) {
       const digits2 = join(xs.slice(i, j));
-      const power3 = scalar(powers(digits2));
-      const exponent2 = closesDigit(digits2) ? successor(power3) : power3;
+      const exponent2 = digitPower(digits2, closes);
       const tail2 = terms(exponent2).at(-1);
       const finite = tail2?.kind === "number" ? tail2 : zero;
       const high = isZero(finite) ? exponent2 : join(terms(exponent2).slice(0, -1));
@@ -3446,32 +4048,48 @@
   function readReturn(x, read, readPowers, readRest) {
     const body2 = alphaBody(x);
     if (!body2) return;
+    if (compare(body2, edge2) <= 0) return readInterval(body2, readPowers, readRest);
     const a = terms(body2);
-    for (let i = 1; i < a.length; i++) {
-      const t = unit(a[i]), base2 = baseOf(t);
-      if (!principal2(base2, second2)) continue;
-      const head = join(a.slice(0, i));
-      if (compare(head, point(2, omega)) < 0 || compare(base2.argument, head) < 0) continue;
-      const original = fromParameters(read(project(Omega, project(alpha, head))));
-      if (!point2(original, Omega) || !point2(original.argument, alpha)) continue;
-      const prefix = original.argument.argument;
-      if (!terms(prefix).every(higher)) continue;
-      const e = add(difference(head, base2.argument), difference(base2, log(t)));
-      if (isZero(e)) {
-        if (i + 1 !== a.length) continue;
+    let i = 0;
+    while (i < a.length && compare(unit(a[i]), second2) >= 0) i++;
+    if (!i) return;
+    const head = join(a.slice(0, i));
+    let prefix = readPrefix(head, read);
+    if (!prefix) return;
+    const t = a[i] && unit(a[i]), base2 = t && baseOf(t);
+    const projected = base2 && principal2(base2, second2) && baseOf(project(second2, head));
+    const start = projected && principal2(projected, second2) ? projected.argument : head;
+    const returned = base2 && principal2(base2, second2) && compare(base2.argument, start) >= 0;
+    if (!returned) {
+      const reopened = readReopened(prefix, head, a.slice(i), read);
+      if (reopened) return reopened;
+    }
+    if (!returned && endsAtAlpha(last(prefix)) && readHead(unit(a[i - 1]))) {
+      const path = spine(prefix), leaf = path.at(-1);
+      if (at2(leaf.point, second2)) {
+        const start2 = enclose(path, sum([leaf.before, apply(self, apply(nextSelf2))]), 0, path.length - 2);
+        const value = prefixValue(start2);
+        if (value && same(head, value)) prefix = start2;
+      }
+    }
+    const closes = endsAtAlpha(last(prefix));
+    let digits2 = zero;
+    if (returned) {
+      const e = add(difference(start, base2.argument), difference(base2, log(t)));
+      const power3 = closes ? difference(one, e) : e;
+      if (isZero(power3) && (!closes || coefficient(a[i]) > 1n)) {
+        if (i + 1 !== a.length) return;
         const limit = root(sum([prefix, apply(alpha)]));
         return parameters(iterate2(limit, natural(coefficient(a[i]) + 1n)));
       }
-      if (coefficient(a[i]) !== 1n) continue;
-      let digits2 = fromPowers(readPowers(e));
-      if (closesDigit(digits2)) {
-        if (!isSuccessor(e)) continue;
-        digits2 = fromPowers(readPowers(predecessor(e)));
-      }
-      const outer = readRest(join(a.slice(i + 1)));
-      const before = parameters(root(sum([prefix, digits2])));
-      return call(Omega, call(alpha, sum2([before.argument.argument, outer])));
-    }
+      if (coefficient(a[i]) !== 1n) return;
+      digits2 = readDigits(e, closes, readPowers);
+      if (!digits2) return;
+      i++;
+    } else if (closes) return;
+    const outer = readRest(join(a.slice(i)));
+    const before = parameters(root(sum([prefix, digits2])));
+    return call(Omega, call(alpha, sum2([before.argument.argument, outer])));
   }
 
   // src/Reading.mjs
@@ -3532,7 +4150,7 @@
   var beforeSecond = project(self, self);
   var alphaLimit = point(2, omega);
   var next = boundary(first(3), 2);
-  var third = point(2, natural(3));
+  var third2 = point(2, natural(3));
   var omegaAfterSecond = point(1, add(second2, natural(2)));
   var omegaAfterFirst = point(1, add(alpha, natural(3)));
   var first3 = (t) => unit(terms(t)[0]);
@@ -3584,20 +4202,20 @@
     const called = !isZero(x) && compare(first3(x), beforeSecond) >= 0;
     return terms2(x, (t) => called && same(t, D2) ? call(alpha, factor(D2, one)) : exponentTerm(t));
   }
-  function indexTerm(x, weight) {
-    if (compare(x, weight) >= 0) {
-      const e = difference(weight, log(x));
+  function indexTerm(x, weight2) {
+    if (compare(x, weight2) >= 0) {
+      const e = difference(weight2, log(x));
       if (same(e, x)) {
-        if (weight === self && same(x, point(1, add(alpha, omega))))
+        if (weight2 === self && same(x, point(1, add(alpha, omega))))
           return call(second2, factor(edge2, one));
-        if (weight === self && same(x, omegaAfterFirst)) return call(x, x);
-        if (weight === edge2 && same(x, third)) return call(omegaAfterSecond, omegaAfterSecond);
-        if (weight === edge2 && same(x, omegaAfterSecond)) return call(third, boundary(third, 1));
+        if (weight2 === self && same(x, omegaAfterFirst)) return call(x, x);
+        if (weight2 === edge2 && same(x, third2)) return call(omegaAfterSecond, omegaAfterSecond);
+        if (weight2 === edge2 && same(x, omegaAfterSecond)) return call(third2, boundary(third2, 1));
         return unsupported();
       }
-      return factor(weight, terms2(e, (t) => indexTerm(t, weight)));
+      return factor(weight2, terms2(e, (t) => indexTerm(t, weight2)));
     }
-    if (weight === edge2 && compare(x, second2) >= 0) return regular3(x);
+    if (weight2 === edge2 && compare(x, second2) >= 0) return regular3(x);
     return exponentTerm(x);
   }
   function risingIndex(b) {
@@ -3611,25 +4229,25 @@
     }
     return t;
   }
-  function raisedIndex(x, weight) {
+  function raisedIndex(x, weight2) {
     const b = baseOf(x);
-    if (compare(b, weight) <= 0) return;
-    if (weight === edge2) {
+    if (compare(b, weight2) <= 0) return;
+    if (weight2 === edge2) {
       const higher2 = risingIndex(b);
       if (higher2 && same(b, x)) return higher2;
     }
-    if (weight === self && !same(b, x) && b.kind === "point" && b.level === 1) {
-      const lead = indexTerm(b, weight);
+    if (weight2 === self && !same(b, x) && b.kind === "point" && b.level === 1) {
+      const lead = indexTerm(b, weight2);
       if (lead.kind === "projection")
-        return call(lead.subscript, sum2([lead.argument, terms2(rest(x, b), regular3)]));
+        return call(lead.subscript, sum2([lead.argument, terms2(rest(x, b), (u) => same(u, D2) ? call(alpha, factor(D2, one)) : regular3(u))]));
     }
   }
-  function series(t, weight) {
-    if (compare(t, weight) < 0) return unsupported();
+  function series(t, weight2) {
+    if (compare(t, weight2) < 0) return unsupported();
     return terms2(t, (x) => {
-      if (compare(x, weight) >= 0)
-        return factor(weight, raisedIndex(x, weight) ?? terms2(difference(weight, log(x)), (u) => indexTerm(u, weight)));
-      if (weight === edge2 && compare(x, second2) >= 0) return regular3(x);
+      if (compare(x, weight2) >= 0)
+        return factor(weight2, raisedIndex(x, weight2) ?? terms2(difference(weight2, log(x)), (u) => indexTerm(u, weight2)));
+      if (weight2 === edge2 && compare(x, second2) >= 0) return regular3(x);
       return power2(readExponent(log(x)));
     });
   }
@@ -3640,7 +4258,7 @@
       const r = rest(a, b);
       const body2 = same(r, successor(D2)) ? call(alpha, factor(D2, one)) : terms2(r, regular3);
       main = call(first(3), sum2([factor(next, one), body2]));
-    } else if (same(b, third) || b.kind === "point" && b.level === 1 && compare(b, edge2) > 0) {
+    } else if (same(b, third2) || b.kind === "point" && b.level === 1 && compare(b, edge2) > 0) {
       main = call(second2, series(a, edge2));
     } else if (same(b, second2) || b.kind === "projection" && same(b.subscript, self)) {
       const suffix = same(b, second2) ? mapArithmetic(rest(a, b), (z) => same(z, second2) ? beforeSecond : z) : rest(a, b);
@@ -3662,13 +4280,43 @@
       if (v) return v;
     }
     if (compare(x, firstSelf2) < 0) return enumeration(x);
-    return regular3(x);
+    return diagonal3(x) ?? regular3(x);
+  }
+  function returnExponent(t) {
+    const base2 = baseOf(t);
+    if (same(base2, self) || same(base2, beforeSecond)) {
+      const s = same(base2, self) ? second2 : self;
+      const start = s === second2 ? edge2 : self;
+      const children2 = terms2(rest(t, base2), (x) => same(x, D2) ? call(alpha, factor(D2, one)) : returnExponent(x));
+      return call(s, sum2([start, children2]));
+    }
+    return exponentTerm(t);
   }
   function withReturns(x) {
+    if (x.kind === "power") {
+      const b = baseOf(x);
+      if (b.kind === "projection" && same(b.subscript, Omega) && compare(b, firstSelf2) >= 0) {
+        const part = principal3(b);
+        if (part.kind === "projection" && same(part.subscript, Omega))
+          return call(Omega, sum2([part.argument, terms2(rest(x, b), regular3)]));
+      }
+    }
+    if (x.kind === "projection" && same(x.subscript, Omega) && (x.argument.kind === "sum" || x.argument.kind === "multiple")) {
+      const a = terms2(x.argument, (t) => {
+        if (compare(t, project(alpha, second2)) < 0) return regular3(t);
+        const part = principal3(project(Omega, t));
+        if (part.kind === "projection" && same(part.subscript, Omega)) return part.argument;
+        return regular3(t);
+      });
+      return call(Omega, a);
+    }
     const opened = readReturn(
       x,
       ordinary,
-      (e) => terms2(e, (t) => power2(readExponent(log(t)))),
+      (e) => terms2(e, (t) => {
+        const exponent2 = log(t), called = compare(exponent2, beforeSecond) >= 0;
+        return power2(terms2(exponent2, (u) => called && same(u, D2) ? call(alpha, factor(D2, one)) : returnExponent(u)));
+      }),
       (rest2) => terms2(rest2, regular3)
     );
     return opened ?? ordinary(x);
@@ -3921,6 +4569,10 @@
     }
   }
   function candidateText(term, expected) {
+    if (term.kind === "sum" || term.kind === "multiple") {
+      const text2 = checked(expected, () => terms(term).map((t) => t.kind === "multiple" ? print2(t.unit) + "·" + t.value : print2(t)).join("+"));
+      if (text2) return text2;
+    }
     const lift2 = liftedContext(term);
     if (lift2) {
       const { stem, index, follow } = lift2;
@@ -3933,6 +4585,26 @@
         return slot && explicit(value, slot, point(1, index));
       });
       if (lifted) return lifted;
+    }
+    if (term.kind === "projected" && atStart(term.subscript) && (term.argument.kind === "sum" || term.argument.kind === "multiple")) {
+      const joined = checked(expected, () => {
+        const first4 = unit(terms(term.argument)[0]);
+        if (first4.kind !== "projected" || !same(first4.subscript, alpha) || isZero(first4.argument) || comparePoints(
+          name(unit(terms(first4.argument)[0])),
+          alpha
+        ) <= 0) return;
+        const xs = terms(term.argument);
+        let k = xs.length;
+        while (k && comparePoints(name(unit(xs[k - 1])), alpha) < 0) k--;
+        const grouped = k > 1 && k < xs.length ? [join(xs.slice(0, k)), ...xs.slice(k)] : xs;
+        const parts2 = grouped.map((t) => {
+          const inner = parse(print2(apply(Omega, unit(t))));
+          const a = inner.kind === "projection" && same(inner.subscript, Omega) ? inner.argument : log(inner);
+          return multiple(a, coefficient(t));
+        });
+        return printFactors({ kind: "projection", subscript: Omega, argument: join(parts2) });
+      });
+      if (joined) return joined;
     }
     const opened = checked(expected, () => {
       const x = writeReturn(term, (u) => parse(print2(u)));
@@ -3965,6 +4637,13 @@
     }
     if (!text) try {
       const spelling = compact(term);
+      if (spelling.kind === "projection" && spelling.argument.kind === "indexed" && spelling.argument.name === "OFP") {
+        const folded = checked(expected, () => printFactors({
+          ...spelling,
+          argument: indexed("I", spelling.argument.index)
+        }));
+        if (folded) return folded;
+      }
       const candidate = readings.length ? printFactors(spelling) : print(spelling);
       if (!compare3(readValue(candidate), expected)) text = candidate;
     } catch (e) {
@@ -3996,7 +4675,7 @@
   }
 
   // src/Version.mjs
-  var version = "3.0.0";
+  var version = "4.0.0";
 
   // src/Projection.mjs
   register_notation({

@@ -85,6 +85,24 @@ export function sum(terms) {
     return O.join(out);
 }
 
+// The initial α₂ call supplies the first successor when its argument
+// ends in a bare boundary. The remaining finite suffix counts returns.
+// Write that successor inside ψ_{α₂}, and remove it at the same scope.
+function initialSuccessor(s,argument,reading) {
+    if(s.kind!=='point' || s.level!==2 || !O.isOne(s.index))return argument;
+    const outer=O.terms(argument),head=outer[0];
+    if(head?.kind!=='projection' || !O.same(head.subscript,second))return argument;
+    const inner=O.terms(head.argument),n=inner.at(-1);
+    const finite=n?.kind==='number',end=inner.at(finite ? -2 : -1);
+    if(!end || O.unit(end).kind!=='point' || !O.same(O.unit(end),edge))return argument;
+    if(reading && !finite)invalid();
+    const count=finite ? BigInt(n.value) : 0n;
+    const prefix=finite ? inner.slice(0,-1) : inner.slice();
+    const copies=count+(reading ? -1n : 1n);
+    if(copies)prefix.push(O.natural(copies));
+    return O.join([call(second,O.join(prefix)),...outer.slice(1)]);
+}
+
 // Only the exponent is read recursively. In particular the base is
 // a regular point, never a reference to an entry in an external table.
 export function explicit(value,slot,replacement) {
@@ -101,7 +119,7 @@ export function explicit(value,slot,replacement) {
         } else if(x.kind==='multiple')todo.push('·'+x.value,x.unit);
         else if(x.kind==='projection' && x!==O.upper) {
             out.push(O.same(x.subscript,O.Omega) ? 'ψ(' : 'ψ_{'+print(x.subscript)+'}(');
-            todo.push(')',x.argument);
+            todo.push(')',initialSuccessor(x.subscript,x.argument,false));
         } else if(x.kind==='factor') {
             if(!O.isOne(x.base))out.push(print(x.base),'·');
             if(O.isOne(x.exponent))out.push('ω');
@@ -114,7 +132,7 @@ export function explicit(value,slot,replacement) {
 function invalid() {throw new SyntaxError('此式需要先展开投影简写');}
 const literalOps=leaf=>({
     sum:xs=>sum(xs.map(x=>leaf(plain(x)))),
-    project:(s,a)=>call(s,leaf(plain(a))),
+    project:(s,a)=>call(s,initialSuccessor(s,leaf(plain(a)),true)),
     power:(b,e)=>O.isOmega(b) ? power(leaf(plain(e))) : invalid(),
     times:(a,b)=>{
         if(b.kind==='number')return O.multiple(O.unit(leaf(plain(a))),O.coefficient(a)*BigInt(b.value));

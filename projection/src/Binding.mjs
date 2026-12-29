@@ -117,7 +117,7 @@ function exceptLast(xs) {
     return join(prefix);
 }
 
-function spine(x) {
+export function spine(x) {
     const path=[];
     while(!isZero(x)) {
         const parts=terms(x),last=unit(parts.at(-1));
@@ -127,13 +127,13 @@ function spine(x) {
     return path;
 }
 
-function outside(path,i) {
+export function outside(path,i) {
     let j=i-1;
     while(j>=0 && comparePoints(path[j].point,path[i].point)>=0) j--;
     return j;
 }
 
-function enclose(path,inner,from=0,to=path.length-1) {
+export function enclose(path,inner,from=0,to=path.length-1) {
     for(let i=to;i>=from;i--) {
         const t=path[i];
         inner=sum([t.before,apply(t.point,inner)]);

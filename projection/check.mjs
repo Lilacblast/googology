@@ -101,7 +101,8 @@ async function verify(code,standard) {
         assert.equal(N.debug.version,version);
         assert.equal(N.debug.compareProjection('ψ(ψ_α(Ω_{α+2}·D·ω))','ψ(ψ_α(Ω_{α+2}²·ω))'),-1);
         assert.equal(N.debug.compareProjection('ψ(ψ_α(Ω_{α+2}·2))','ψ(ψ_α(Ω_{α+3}))'),0);
-        assert.deepEqual(first('ψ(ψα(α_ω))',3),['ψ(Ω_{ω})','ψ(ψ_{α}(Ω_{α+2}))','ψ(ψ_{α}(Ω_{α_{2}+2}))']);
+        assert.deepEqual(first('ψ(ψα(α_ω))',3),['ψ(Ω_{ω})','ψ(ψ_{α}(Ω_{α+2}·ω))',
+            'ψ(ψ_{α}(Ω_{α_{3}+1}+ψ_{α_{2}}(Ω_{α_{3}+1})·ω))']);
         assert.deepEqual(first('ψ(ψα(α₂))',3),['ψ(Ω_{ω})','ψ(Ω_{ω^{2}})','ψ(I_{ω})']);
         assert.deepEqual(first('ψ(Ω)²',3),['ψ(Ω+1)','ψ(Ω+ω)','ψ(Ω+ω^{ω})']);
         assert.deepEqual(first('ψ(Ω+1)',3,'FS_short'),['ψ(Ω)','ψ(Ω)+1','ψ(Ω)·2']);
@@ -120,15 +121,18 @@ async function verify(code,standard) {
         eq(returned,parse('ψ(ψ_α(Ω_{α+2}+D^{D^{D}}·ω))'));
         assert.equal(show(returned),'ψ(ψ_{α}(Ω_{α+2}·D^{D^{D^{D}}}·ω))');
         eq(parse('ψ(ψ_α(D·ω²))'),parse('ψ(Ω_{ω²})'));
-        eq(parse('ψ(ψ_α(Ω_{α+2}+1))'),parse('ψ(ψ_α(Ω_{α+2})·ω)'));
+        eq(parse('ψ(ψ_α(Ω_{α+2}·ω+1))'),parse('ψ(ψ_α(Ω_{α+2}·ω)·ω)'));
         const timesOmega=parse('ψ(ψ_α(Ω_{α+2}·ω))');
         const nextIndex=parse('ψ(ψ_α(Ω_{α+ω}))');
+        const twice=parse('ψ(ψ_α(Ω_{α+2}·ω²))');
         eq(timesOmega,parse('ψ(ψ_α(ψ_{α₂}(Ω_{α₂+1}+1)))'));
+        eq(twice,parse('ψ(ψ_α(ψ_{α₂}(Ω_{α₂+1}+2)))'));
+        assert.ok(compare(timesOmega,twice)<0 && compare(twice,nextIndex)<0);
         eq(nextIndex,parse('ψ(ψ_α(ψ_{α₂}(Ω_{α₂+1}·ω)))'));
         assert.ok(compare(timesOmega,nextIndex)<0);
         assert.ok(compare(parse('ψ(ψ_α(Ω_{α+2}·D·ω))'),parse('ψ(ψ_α(Ω_{α+2}²·ω))'))<0);
         assert.deepEqual(first('ψ(ψ_α(Ω_{α+ω}))',3),
-            ['ψ(ψ_{α}(Ω_{α+2}))','ψ(ψ_{α}(Ω_{α+3}))','ψ(ψ_{α}(Ω_{α+4}))']);
+            ['ψ(ψ_{α}(Ω_{α+2}·ω))','ψ(ψ_{α}(Ω_{α+3}·ω))','ψ(ψ_{α}(Ω_{α+4}·ω))']);
         for(const expr of [returned,parse('ψ(ψ_α(α_ω+ψ_α(Ω_{α+2}+D)·ω))'),
             parse('ψ(ψ_α(ψ_{α₂}(α₄)·D·ω))'),parse('ψ(ψ_α(ψ_{α₂}(ψ_β(α_{β+1}·Ω_{β+1}²))·ω))')]) {
             assert.equal(expr.kind,'projected');
@@ -137,7 +141,7 @@ async function verify(code,standard) {
         }
     } else {
         assert.deepEqual(first('ψ(ψα(α_ω))',4),['ψ(Ω)','ψ(Ω_{2})','ψ(ψ_{α}(α_{2}))','ψ(ψ_{α}(α_{3}))']);
-        assert.deepEqual(first('ψ(ψα(α₂))',3),['ψ(Ω_{2})','ψ(OFP)','ψ(ψ_{α}(D^{α}))']);
+        assert.deepEqual(first('ψ(ψα(α₂))',3),['ψ(Ω_{2})','ψ(ψ_{α}(D·α))','ψ(ψ_{α}(D^{α}))']);
     }
     eq(parse('ψα(Ω_{α₂+1}·ω)'),parse('ψα(Ω_{α+2}·ω)'));
     assert.ok(compare(parse('ψα(Ω_{α₂+1}²)'),parse('ψα(Ω_{α+3})'))>0);
@@ -243,7 +247,7 @@ async function verify(code,standard) {
             term='ψ_{'+edge(i,2)+'}(ψ_{'+at(i+1)+'}('+term+'))';
         return 'ψ_{'+at(start)+'}('+term+')';
     }
-    const alternatingRoot=parse('ψ(ψ_α(Ω_{α+2}))');
+    const alternatingRoot=parse(standard ? 'ψ(ψ_α(Ω_{α+2}·ω))' : 'ψ(ψ_α(Ω_{α+2}))');
     if (standard) {
         const a=checkSequence(alternatingRoot,'FS',4);
         const b=checkSequence(alternatingRoot,'FS_short',5);

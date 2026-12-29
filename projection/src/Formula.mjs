@@ -1,6 +1,6 @@
 import {
     zero,one,omega,Omega,alpha,upper,point,indexed,natural,same,isOne,isZero,
-    isOmega,add,times,power,project,successor,isSuccessor,principal,unit,divide,compare,omegaPower,baseOf
+    isOmega,add,times,power,project,successor,isSuccessor,principal,unit,divide,compare,omegaPower,baseOf,difference,terms,boundary
 } from './Ordinal.mjs';
 import {normalize} from './Typeset.mjs';
 
@@ -194,6 +194,30 @@ const D=point(1,successor(alpha));
 function projectionParts(s,arg) {
     return same(s,Omega) ? ['ψ(',arg,')'] : ['ψ_{',s,'}(',arg,')'];
 }
+// Keep the fixed point and the inaccessible point distinct in a product.
+// The outer caller can still fold a whole projection after reading it back.
+function fixedPoint(index) {
+    let s=alpha,k=index;
+    if(compare(index,alpha)>=0) {
+        let lead=index;
+        while(lead) {
+            lead=unit(terms(lead)[0]);
+            if(!lead || lead.kind==='point' && lead.level===2)break;
+            lead=lead.index ?? lead.exponent ?? lead.subscript;
+        }
+        if(lead && compare(index,lead)>0) {
+            s=point(2,successor(lead.index));
+            k=difference(lead,index);
+        } else s=point(2,add(index,omega));
+    }
+    const out=['ψ_{',s,'}(',boundary(s,1),'·',s];
+    if(!isOne(k)) {
+        if(k.kind==='sum')out.push('·(',k,')');
+        else out.push('·',k);
+    }
+    out.push(')');
+    return out;
+}
 function parts(x,separate) {
     switch (x.kind) {
         case 'number': return [String(x.value)];
@@ -212,6 +236,7 @@ function parts(x,separate) {
         }
         case 'indexed': {
             const {name}=x;
+            if (name==='OFP') return fixedPoint(x.index);
             if (name==='I' && x.parameters) {
                 const {place,middle}=x.parameters;
                 const out=['I(',x.order];
@@ -223,7 +248,7 @@ function parts(x,separate) {
             }
             if (name==='I' && !isZero(x.order))
                 return [name,'(',x.order,',',x.index,')'];
-            if (isOne(x.index) && ['I','M','OFP','IFP','MFP','αfp'].includes(name)) return [name];
+            if (isOne(x.index) && ['I','M','IFP','MFP','αfp'].includes(name)) return [name];
             return [name,'_{',x.index,'}'];
         }
         case 'power': {

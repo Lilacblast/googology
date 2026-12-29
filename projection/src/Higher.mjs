@@ -184,6 +184,7 @@ function secondSuccessor(t) {
 // Invert ψ_{α₂} on its point enumerations, starting at D. A completed
 // higher enumeration can be the initial index of a lower one.
 const secondUnits={
+    OFP:O.times(secondBoundary,secondAlpha),
     I:O.power(secondBoundary,O.natural(2)),
     M:O.power(secondBoundary,secondBoundary)
 };
@@ -199,7 +200,7 @@ export function secondArgument(value) {
     let start=ordinary ? alphaBoundary.index : O.alpha, prefix=O.zero;
     const first=O.baseOf(O.unit(O.terms(base.index)[0]));
     if(!O.same(base.index,first) && first.kind==='indexed' &&
-       (ordinary || base.name==='I' && first.name==='M')) {
+       (ordinary || base.name==='OFP' && (first.name==='I' || first.name==='M') || base.name==='I' && first.name==='M')) {
         const before=secondArgument(first);
         if(before) {start=first;prefix=before;}
     }

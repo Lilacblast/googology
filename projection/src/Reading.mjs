@@ -172,7 +172,8 @@ function raisedIndex(x,weight) {
     if(weight===P.self && !O.same(b,x) && b.kind==='point' && b.level===1) {
         const lead=indexTerm(b,weight);
         if(lead.kind==='projection')
-            return P.call(lead.subscript,P.sum([lead.argument,terms(rest(x,b),regular)]));
+            return P.call(lead.subscript,P.sum([lead.argument,terms(rest(x,b),u=>
+                O.same(u,P.D) ? P.call(O.alpha,P.factor(P.D,O.one)) : regular(u))]));
     }
 }
 
@@ -218,12 +219,48 @@ function ordinary(x) {
         if(v)return v;
     }
     if(O.compare(x,firstSelf)<0)return enumeration(x);
-    return regular(x);
+    return diagonal(x) ?? regular(x);
+}
+
+// In a digit of a returned projection the next point opens an ordinary
+// argument. Its lower children remain calls, not powers of the digit.
+function returnExponent(t) {
+    const base=O.baseOf(t);
+    if(O.same(base,P.self) || O.same(base,beforeSecond)) {
+        const s=O.same(base,P.self) ? P.second : P.self;
+        const start=s===P.second ? P.edge : P.self;
+        const children=terms(rest(t,base),x=>O.same(x,P.D) ?
+            P.call(O.alpha,P.factor(P.D,O.one)) : returnExponent(x));
+        return P.call(s,P.sum([start,children]));
+    }
+    return exponentTerm(t);
 }
 
 function withReturns(x) {
+    if(x.kind==='power') {
+        const b=O.baseOf(x);
+        if(b.kind==='projection' && O.same(b.subscript,O.Omega) && O.compare(b,firstSelf)>=0) {
+            const part=principal(b);
+            if(part.kind==='projection' && O.same(part.subscript,O.Omega))
+                return P.call(O.Omega,P.sum([part.argument,terms(rest(x,b),regular)]));
+        }
+    }
+    if(x.kind==='projection' && O.same(x.subscript,O.Omega) &&
+       (x.argument.kind==='sum' || x.argument.kind==='multiple')) {
+        const a=terms(x.argument,t=>{
+            if(O.compare(t,O.project(O.alpha,P.second))<0)return regular(t);
+            const part=principal(O.project(O.Omega,t));
+            if(part.kind==='projection' && O.same(part.subscript,O.Omega))return part.argument;
+            return regular(t);
+        });
+        return P.call(O.Omega,a);
+    }
     const opened=readReturn(x,ordinary,
-        e=>terms(e,t=>P.power(readExponent(O.log(t)))),
+        e=>terms(e,t=>{
+            const exponent=O.log(t),called=O.compare(exponent,beforeSecond)>=0;
+            return P.power(terms(exponent,u=>called && O.same(u,P.D) ?
+                P.call(O.alpha,P.factor(P.D,O.one)) : returnExponent(u)));
+        }),
         rest=>terms(rest,regular));
     return opened ?? ordinary(x);
 }
