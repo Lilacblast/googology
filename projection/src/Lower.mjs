@@ -32,11 +32,49 @@ function at(v) {
     }
     return O.project(O.alpha, O.times(edge, v));
 }
-function location(v, base) {
-    if (base) return O.add(O.alpha, O.difference(base, v));
+
+// A returning leaf can refer to a different α than its enclosing digit.
+// Keep the address of its opening occurrence and both adjacent points.
+function bindIndex(x, v, opening) {
+    const q = x.scope;
+    x.base = opening ? v : q?.base;
+    x.start = opening ? q?.bound ?? O.alpha : q?.start;
+    x.bound = opening ? after(x.start, 2) : q?.bound;
+    x.limit = opening ? O.boundary(x.bound, 1) : q?.limit ?? edge;
+}
+function ownerOf(x, point) {
+    while (x.scope?.base && O.compare(point, x.start) < 0) x = x.scope;
+    return x;
+}
+// In a sum the leading point may survive only in the base of a power
+// or inside a later Ω subscript. Recover it before undoing the fold.
+function addressAt(x, v) {
+    const h = O.unit(O.terms(v)[0]);
+    let first = O.baseOf(h);
+    for (;;) {
+        if (first.kind === "point" && first.level === 1) first = O.baseOf(O.unit(O.terms(first.index)[0]));
+        else if (first.kind === "projection" && first.subscript.level === 1) first = first.subscript;
+        else break;
+    }
+    if (first.kind === "projection" && O.same(first.subscript, x.bound) &&
+        first.argument.kind === "point" && first.argument.level === 1) {
+        const step = O.difference(x.bound, first.argument.index);
+        return O.add(x.base, step, h === first ? O.difference(h, v) : v);
+    }
+    return O.add(x.base, O.difference(x.start, v));
+}
+function location(v, x) {
+    if (x?.base) {
+        const step = O.difference(x.base, v);
+        // Only the high part crosses the bound. Continue enumerating
+        // from the projected point, so the next Ω uses its actual index.
+        const [high, low] = split(step, x.bound);
+        if (O.isZero(high)) return O.add(x.start, low);
+        return O.add(O.project(x.bound, O.point(1, O.add(x.bound, high))), low);
+    }
     if (O.isZero(v)) return v;
-    const x = at(v);
-    return x.kind === "point" && x.level === 1 ? x.index : x;
+    const p = at(v);
+    return p.kind === "point" && p.level === 1 ? p.index : p;
 }
 
 function split(t, threshold) {
@@ -73,31 +111,6 @@ function structure(nodes) {
     }
 }
 
-// At a return inside an Ω index the surrounding α is already bound.
-// A further completed digit uses the next α and its own boundary. A
-// free Ω point, even D itself, still refers to the outer enumeration.
-function inIndex(t, point, reading = false) {
-    const boundary = O.boundary(point, 1);
-    const rename = (v, from, to, left, right) => O.mapArithmetic(v, x =>
-        O.same(x, from) ? to : O.same(x, left) ? right : x);
-    return O.mapArithmetic(t, x => {
-        if (reading) {
-            if (x.kind !== "projection" || !O.same(x.subscript, point)) return x;
-            const y = x.argument;
-            if (y.kind !== "point" || y.level !== 1) return x;
-            const i = rename(y.index, point, O.alpha, boundary, edge);
-            return i === y.index ? x : O.point(1, i);
-        }
-        if (x.kind !== "point" || x.level !== 1) return x;
-        const i = x.index, head = O.terms(i)[0];
-        if (!head || O.compare(head, O.alpha) < 0 || O.same(O.unit(head), edge)) return x;
-        if (O.compare(O.difference(O.alpha, i), O.alpha) < 0) return x;
-        const moved = rename(i, O.alpha, point, edge, boundary);
-        if (moved === i) return x;
-        return O.project(point, O.point(1, moved));
-    });
-}
-
 export function lowForward(nodes) {
     structure(nodes);
     // A return into a digit stops within one occurrence. Right coefficients
@@ -106,6 +119,7 @@ export function lowForward(nodes) {
         ? O.times(t, O.natural(x.copies)) : t;
     // On re-entry, evaluate the prefix through its first returning leaf only.
     function marker(x, end) {
+        const limit = x.scope?.limit ?? edge;
         if (!end && x.step) return x.step;
         if (end) {
             let y = end;
@@ -114,23 +128,23 @@ export function lowForward(nodes) {
             if (y.stop) return y.stop;
         }
         function decorate(y) {
-            if (y === end) return edge;
+            if (y === end) return limit;
             if (!y.marker) return repeat(y, value(y, end).x, end);
             const s2 = O.add(...y.kids.filter((k) => !end || k.i <= end.i).map(decorate));
-            return repeat(y, O.omegaPower(O.add(edge, s2)), end);
+            return repeat(y, O.omegaPower(O.add(limit, s2)), end);
         }
         let terms = [];
         for (const digit of x.kids) if (digit.marker && (!end || digit.i <= end.i)) {
             terms.push(repeat(digit, O.omegaPower(O.add(...digit.kids.filter((j) => !end || j.i <= end.i).map(decorate))), end));
         }
         let s = O.add(...terms);
-        if (O.compare(s, edge) < 0) s = O.add(O.one, s);
+        if (O.compare(s, limit) < 0) s = O.add(O.one, s);
         else if (!end) {
             let last = x.kids.findLast((t) => t.marker && t.kids.length);
             if (last) {
                 while (last.marker && last.kids.length) last = last.kids.at(-1);
             }
-            if ((!last || last.marker) && O.compare(split(s, edge)[1], O.omega) < 0) s = O.successor(s);
+            if ((!last || last.marker) && O.compare(split(s, limit)[1], O.omega) < 0) s = O.successor(s);
         }
         const delta = O.omegaPower(s);
         if (!end) x.step = delta;
@@ -147,11 +161,8 @@ export function lowForward(nodes) {
     function value(x, end) {
         if (x.val && !end) return x.val;
         const v = index(x);
-        // An unfinished return in an index denotes the bound α. Number
-        // its successors from that occurrence, before arithmetic can absorb it.
-        x.base = x.chain ? v : x.scope?.base;
-        x.bound = x.chain ? after(x.scope?.bound ?? O.alpha, 2) : x.scope?.bound;
-        const loc = location(v, x.base);
+        bindIndex(x, v, x.chain);
+        const loc = location(v, x);
         const s = O.point(1, O.successor(loc));
         let a = O.zero;
         for (const k of x.kids) if (!k.skip && !(k.marker && x.marker) && (!end || k.i <= end.i)) {
@@ -162,7 +173,6 @@ export function lowForward(nodes) {
                 if (k.copies > 1n) a = O.add(a, O.times(y.x, O.natural(k.copies - 1n)));
             } else a = O.add(a, repeat(k, y.x, end));
         }
-        if (x.chain && !O.isZero(a)) a = inIndex(a, x.bound);
         const r = { a, s, v, x: O.project(s, a) };
         if (!end) x.val = r;
         return r;
@@ -208,11 +218,14 @@ function address(index) {
     return index;
 }
 
-function understand(x) {
+function understand(x, scope) {
     const k = O.baseOf(x);
     if (O.isOmega(k)) return { v: O.zero, body: O.log(x) };
-    if (O.same(k, O.alpha)) return { v: O.alpha, body: O.difference(k, O.log(x)) };
+    if (k.kind === "point" && k.level === 2) return { v: k, body: O.difference(k, O.log(x)) };
     let v, body = O.difference(k, O.log(x));
+    if (scope?.base && k.kind === "projection" && k.subscript.level === 2 &&
+        k.argument.kind === "point" && k.argument.level === 1 && O.compare(k.subscript, O.alpha) > 0)
+        return { v: k, body };
     if (k.kind === "projection" && k.subscript.kind === "point" && k.subscript.level === 1) {
         v = address(O.predecessor(k.subscript.index));
         body = O.add(k.argument, body);
@@ -251,62 +264,71 @@ export function expandIndices(value) {
         result.push(o);
         return o;
     }
-    function lower(a, x, cut, closed) {
+    function lower(a, x, cut, block) {
         if (O.isZero(x)) return;
+        const limit = block.scope?.limit ?? edge;
         const xs = O.terms(x);
         let carried = O.zero;
         for (let i = 0; i < xs.length; i++) {
             let k = xs[i], n = O.coefficient(k), t = O.unit(k);
-            if (a.scope?.base && !closed && O.same(t, edge)) {
-                write(a, O.successor(a.scope.base), O.zero, true, cut(O.add(carried, edge)), n);
-            } else if (O.compare(t, edge) >= 0) {
-                lower(emit(a, a.scope, 1, a.v, a.step, n), removeEdge(t),
-                    (y) => cut(O.add(carried, O.omegaPower(O.add(edge, y)))), closed && i === xs.length - 1);
+            if (O.compare(t, limit) >= 0) {
+                lower(emit(a, a.scope, 1, a.v, a.step, n), removeEdge(t, limit),
+                    (y) => cut(O.add(carried, O.omegaPower(O.add(limit, y)))), block);
             } else {
-                const { v, body } = understand(t), d = cut(O.add(carried, edge));
-                if (O.same(v, O.alpha)) {
+                const q = a.scope, top = O.baseOf(t);
+                const { v, body } = understand(t, q), d = cut(O.add(carried, limit));
+                if (v.kind === "point" && v.level === 2 && O.compare(top, v) >= 0) {
                     let root = a;
                     while (root.marker) root = root.scope;
-                    write(a, O.add(root.v, d), body, true, d, n, true);
+                    if (root.bound && O.compare(v, root.bound) < 0) {
+                        root = ownerOf(root, v);
+                        write(a, root.base, body, true, root.cut, n, true);
+                    } else write(a, O.add(root.v, d), body, true, d, n, true);
                 } else {
-                    const q = a.scope, top = O.baseOf(t);
                     let local = v;
+                    if (q?.base && O.compare(top, O.alpha) >= 0) {
+                        const owner = ownerOf(q, top);
+                        local = addressAt(owner, v);
+                    }
                     if (q && !q.base && O.compare(q.v, inaccessible) >= 0 && indexHead(top)?.name === "OFP") {
                         const start = location(q.v);
                         if (O.compare(top.index, start) > 0) local = O.add(q.v, O.difference(start, top.index));
                     }
-                    write(a, local, body, true, d, n);
+                    const leaf = write(a, local, body, true, d, n);
+                    if (leaf.relay) {
+                        if (leaf.scope === q) block.deferred = true;
+                        // Put the projected leaf back into its prefix. Both sides
+                        // of the comparison must be complete addresses.
+                        const closed = cut(O.add(carried, at(d)));
+                        leaf.across = O.compare(leaf.step, closed) >= 0;
+                    }
                 }
             }
             carried = O.add(carried, k);
         }
     }
-    function removeEdge(t) {
-        const e = O.difference(edge, O.log(t));
-        if (O.compare(e, t) >= 0) throw new RangeError("不能在当前作用域内消去 D，指数仍是 " + print(e));
+    function removeEdge(t, limit) {
+        const e = O.difference(limit, O.log(t));
+        if (O.compare(e, t) >= 0) throw new RangeError("不能在当前作用域内消去 " + print(limit) + "，指数仍是 " + print(e));
         return e;
     }
     // An increment is ω^(1 + Σ ω^u). Each u is the forest under one digit.
     function digits(a) {
-        let e = O.log(a.step), closed = false;
-        const [high, rest] = split(e, edge);
+        const limit = a.scope?.limit ?? edge;
+        let e = O.log(a.step);
+        const [high, rest] = split(e, limit);
         if (!O.isZero(high) && !O.isZero(rest) && O.compare(rest, O.omega) < 0) {
             let tail = O.log(O.unit(O.terms(high).at(-1)));
-            while (!O.isZero(tail) && O.compare(O.unit(O.terms(tail).at(-1)), edge) >= 0) {
-                tail = removeEdge(O.unit(O.terms(tail).at(-1)));
+            while (!O.isZero(tail) && O.compare(O.unit(O.terms(tail).at(-1)), limit) >= 0) {
+                tail = removeEdge(O.unit(O.terms(tail).at(-1)), limit);
             }
-            if (O.isZero(tail)) {
-                // The successor closes a digit at the bound. Without it the
-                // same D is the free Ω point of the enclosing enumeration.
-                closed = true;
-                e = O.predecessor(e);
-            }
+            // A final successor closes a digit at this boundary.
+            if (O.isZero(tail)) e = O.predecessor(e);
         } else e = O.difference(O.one, e);
         let prefix = O.zero;
-        const last = O.terms(high).at(-1);
         for (let term of O.terms(e)) {
             const x = O.unit(term), n = O.coefficient(term);
-            lower(emit(a, a.scope, 1, a.v, a.step, n), O.log(x), (y) => O.omegaPower(O.add(prefix, O.omegaPower(y))), closed && term === last);
+            lower(emit(a, a.scope, 1, a.v, a.step, n), O.log(x), (y) => O.omegaPower(O.add(prefix, O.omegaPower(y))), a);
             prefix = O.add(prefix, term);
         }
     }
@@ -329,26 +351,30 @@ export function expandIndices(value) {
     }
     function write(p, v, body, decorated = false, cut, copies = 1n, self = false) {
         const a = pick(p, v, decorated);
-        const relay = !O.same(a.v, v);
+        // A nontrivial return carrying its own argument must first restore
+        // the enclosing occurrence. Rebuild its body once, in that scope.
+        const returns = decorated && !self && a.scope === p.scope && !p.scope?.base &&
+            !O.isZero(v) && !O.isOne(a.step) && !O.isZero(body);
+        const relay = returns || !O.same(a.v, v);
         if (relay && !decorated) throw new RangeError("当前层只能还原到 " + print(a.v) + "，无法继续到 " + print(v));
         if (relay) {
             v = a.v;
             body = O.zero;
         }
         const o = emit(p, a.scope, a.marker, v, a.step, copies);
-        o.bound = self ? after(a.scope?.bound ?? O.alpha, 2) : a.scope?.bound;
-        if (self) o.base = v;
-        else if (p?.base && O.compare(v, p.base) >= 0) o.base = p.base;
+        bindIndex(o, v, self);
         o.cut = cut;
         o.relay = relay;
         if (o.marker) {
             digits(o);
             o.hasBody = !O.isZero(body);
+            if (o.deferred) return o;
         } else if (!O.isZero(v) && !O.isOne(a.step)) pending.push([o, result.length]);
-        list(o, self ? inIndex(body, o.bound, true) : body);
+        list(o, body);
+        return o;
     }
     function visibleBound({ v, scope }) {
-        return O.point(1, O.successor(location(v, scope?.base)));
+        return O.point(1, O.successor(location(v, scope)));
     }
     // Restoring a smaller address can require reusing a higher prefix.
     function list(parent, body, from = 0) {
@@ -358,10 +384,16 @@ export function expandIndices(value) {
         let nested = false;
         for (let i = from; i < xs.length; i++) {
             const t = O.unit(xs[i]), n = O.coefficient(xs[i]);
-            let { v, body: inner } = understand(t);
             const top = O.baseOf(t);
-            if (parent?.base && O.compare(v, O.alpha) >= 0) {
-                v = O.add(parent.base, O.difference(O.alpha, v));
+            let { v, body: inner } = understand(t, parent);
+            if (parent?.base && O.compare(top, O.alpha) >= 0) {
+                let owner = ownerOf(parent, top);
+                if (O.same(v, owner.start)) {
+                    while (owner.scope?.base && O.same(owner.base, owner.scope.base)) owner = owner.scope;
+                    write(parent, owner.base, inner, false, owner.cut, n, true);
+                    continue;
+                }
+                v = addressAt(owner, v);
             } else if (parent && O.compare(parent.v, inaccessible) >= 0 && O.compare(top, at(parent.v)) > 0) {
                 if (top.level === 1 && O.compare(top.index, location(parent.v)) > 0) {
                     v = O.add(parent.v, O.difference(location(parent.v), top.index));
@@ -370,10 +402,13 @@ export function expandIndices(value) {
                 }
                 if (top.kind === "indexed" && top.name === "I" && O.same(v, O.add(parent.v, edge))) v = O.add(parent.v, top);
             }
-            if (parent && !parent.base && O.compare(parent.v, edge) >= 0 && O.compare(v, parent.v) < 0 && O.compare(at(v), at(parent.v)) > 0) {
-                v = O.add(parent.v, v);
-            }
             if (parent && !parent.base) {
+                if (O.compare(parent.v, O.alpha) >= 0 && O.compare(v, parent.v) < 0) {
+                    // A power can use the same Ω point again in its exponent.
+                    const order = O.compare(at(v), at(parent.v));
+                    if (!order) v = parent.v;
+                    else if (order > 0 && O.compare(parent.v, edge) >= 0) v = O.add(parent.v, v);
+                }
                 const head = indexHead(top);
                 if (head) nested = true;
                 if (head?.name === "OFP") {
@@ -414,7 +449,7 @@ export function expandIndices(value) {
             } else if (!col.relay && !(y?.marker && y.parent === parent) && !(root.marker && y?.depth > root.depth)) continue;
             const [h, rest] = split(body, visibleBound(col));
             if (O.isZero(h)) throw new RangeError("无法在 " + print(body) + " 中恢复换层所需的高项");
-            const across = col.relay && col.cut && O.compare(col.step, at(col.cut)) >= 0;
+            const across = col.across;
             if (!across) for (let x = col; x !== parent; x = x.parent) x.copies = 1n;
             result.length = across ? result.indexOf(root) : i + 1;
             while (pending.length && pending.at(-1)[1] > result.length) pending.pop();

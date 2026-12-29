@@ -82,7 +82,7 @@ function belowLimit(body,limit) {
         if (key && key!==minimalTicket) {
             if (compareRanks(key.limit,limit)>=0 && compareRanks(node.lower,limit)<0) {
                 if (compareRanks(lower,node.lower)<0) lower=node.lower;
-            } else stack.push(key.body);
+            } else stack.push(key.original ?? key.body);
         }
         for (const arg of node.args) stack.push(arg);
     }
@@ -157,14 +157,18 @@ function makeFrame(body,label,band,above,rest,side=false) {
     result.excluded=excluded;
     return result;
 }
-function collapse(body,limit,rest,scope,band) {
+function collapse(body,limit,rest,scope,band,start) {
     if (!limit) return {body,upper:body.support};
     const label=rawRank(scope);
     // A bare next point is folded. An argument reaching the next point
     // even after folding belongs to the following interval.
     const above=compareRanks(body,normalRank(advancePoint(scope)))>=0;
     const retained=rest && makeFrame(rest,label,band,above,undefined,true);
-    const step=makeFrame(body,label,band,above,retained);
+    // Only the comparison inside this interval is local. Lower dependencies
+    // and the test for the next interval continue to use the original names.
+    const local=above && start && compareRanks(body,normalRank(advancePoint(start)))<0;
+    const step=makeFrame(local ? relativeArgument(body,BigInt(start.index.value)) : body,label,band,above,retained);
+    if (local) step.original=body;
     step.lower=belowLimit(body,limit);
     step.limit=limit;
     return step;
@@ -541,6 +545,60 @@ function changeBound(t,from,to) {
     return mapArithmetic(t,x=>same(x,from) ? to : x);
 }
 const minimalTicket={body:empty};
+
+// Rebase finite α points for an Ω projection at α_i. The two ordered
+// segments are the earlier points and the sequence starting at α_i.
+// A nested rebased argument already has its own origin.
+function relativeArgument(body,origin) {
+    const shifted=new Map(),stack=[body];
+    const read=node=>shifted.get(node) ?? node;
+    function push(node) {
+        if (node && !shifted.has(node) && (node.top>=pointTag(2) || node.last>=pointTag(1))) stack.push(node);
+    }
+    while (stack.length) {
+        const node=stack.at(-1);
+        if (shifted.has(node)) { stack.pop(); continue; }
+        const k=node.frame, size=stack.length;
+        for (const arg of node.args) push(arg);
+        if (k && k!==minimalTicket) {
+            push(k.label);
+            push(k.lower);
+            push(k.limit);
+            if (!k.original) push(k.body);
+            push(k.rest?.body);
+        }
+        if (stack.length>size) continue;
+        stack.pop();
+        const index=node.args[0];
+        const args=node.args.map(read);
+        if (node.tag===pointTag(2) && (index===numberRank ||
+            index?.tag===1 && index.args[0]===numberRank && index.args[1]===empty)) {
+            const n=index===numberRank ? 1n : index.coefficient;
+            args[0]=n<origin ? sumRank(empty,n) : sumRank(numberRank,n-origin+1n);
+        }
+        let frame=k;
+        if (k?.label) {
+            const label=read(k.label),lower=read(k.lower),side=read(k.rest?.body);
+            const inside=k.original ? k.body : read(k.body);
+            if (label!==k.label || lower!==k.lower || inside!==k.body || side!==k.rest?.body) {
+                const rest=k.rest && makeFrame(side,label,k.band,k.above,undefined,true);
+                frame=makeFrame(inside,label,k.band,k.above,rest);
+                frame.lower=lower;
+                frame.position=k.position;
+                frame.limit=read(k.limit);
+                frame.original=k.original;
+            }
+        } else if (k && k!==minimalTicket && read(k.body)!==k.body) frame=collapse(read(k.body));
+        let value=node;
+        if (frame!==k || args.some((x,i)=>x!==node.args[i])) {
+            value=rankNode(node.tag,args,frame,node.coefficient);
+            if (node.before) value.before=true;
+        }
+        shifted.set(node,value);
+    }
+    return read(body);
+}
+
 function projectionRank(x) {
     const s=x.subscript;
     if (x.argument.kind==='omegaLayer') return rankNode(4,[numberRank]);
@@ -601,7 +659,9 @@ function projectionRank(x) {
     // projection in the ordinary Ω scope of that new origin, even if
     // the prefix still prevents direct substitution in the argument.
     const ordinary=tag===3 && (s.kind!=='point' || isOne(s.index) || !same(start,current));
-    const step=collapse(normalRank(body),limit,rest,ordinary || change ? regular : s,tag);
+    const scope=ordinary || change ? regular : s;
+    const local=s.level===1 && start.level===2 && start.index.kind==='number' && !isOne(start.index);
+    const step=collapse(normalRank(body),limit,rest,scope,tag,local ? start : undefined);
     step.position=position;
     return rankNode(tag,args,step);
 }
