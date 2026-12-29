@@ -12,20 +12,22 @@ const point=(t,s)=>t.kind==='projected' && !B.comparePoints(t.subscript,s);
 // Ω was read, including in an exponent or a subscript of another point.
 function replaceIndex(x,replacement,read,closing=false) {
     const trail=[];
-    let v=x;
+    let v=x,inPower=false;
     while(true) {
         if(closing && read && O.same(O.unit(v),O.alpha)) {
             replacement=O.add(O.multiple(O.alpha,O.coefficient(v)-1n),replacement);
             break;
         }
-        if(closing && principal(O.baseOf(v),P.second))return;
+        // An additive return binds its own Ω. Inside a right factor the
+        // outer closing step can still reach the open occurrence.
+        if(closing && !inPower && principal(O.baseOf(v),P.second))return;
         if(v.kind==='sum') {trail.push(v);v=v.terms.at(-1);}
         else if(closing && v.kind==='multiple') {trail.push(v);v=O.unit(v);}
-        else if(v.kind==='power') {trail.push(v);v=v.exponent;}
+        else if(v.kind==='power') {inPower=true;trail.push(v);v=v.exponent;}
         else if(v.kind==='projection') {trail.push(v);v=v.argument;}
-        else if(v.kind==='point' && v.level===1 || v.kind==='indexed') {
+        else if(v.kind==='point' && (v.level===1 || closing && v.level===2) || v.kind==='indexed') {
             if(read ? !closing && O.compare(v,O.Omega)>0 && O.compare(v,P.D)<0 : O.same(v,O.Omega))break;
-            if(v.kind==='indexed')return;
+            if(v.kind==='indexed' && !closing)return;
             trail.push(v);
             v=v.index;
         } else return;
@@ -35,9 +37,11 @@ function replaceIndex(x,replacement,read,closing=false) {
     while(trail.length) {
         const a=trail.pop();
         if(a.kind==='point')v=O.point(a.level,v);
+        else if(a.kind==='indexed')v=O.indexed(a.name,v);
+        else if(a.kind==='multiple' && closing && !read)v=O.times(v,O.natural(O.coefficient(a)));
         else if(a.kind==='multiple')v=O.add(O.multiple(O.unit(a),O.coefficient(a)-1n),v);
         else if(a.kind==='power')v=O.omegaPower(v);
-        else if(a.kind==='projection')v=O.project(a.subscript,v);
+        else if(a.kind==='projection')v=closing ? scopedProject(a.subscript,v) : O.project(a.subscript,v);
         else v=O.add(...a.terms.slice(0,-1),v);
     }
     return {value:v,original};
@@ -516,10 +520,14 @@ function readHigherPoint(x,scope) {
 
 const seriesEdge=O.boundary(beta,2);
 const seriesLow=O.boundary(beta,1);
+const seriesSelf=B.after(seriesLow,1);
+const seriesFixed=O.times(seriesEdge,beta);
 const insideBeta=x=>point(x,beta) && !O.isZero(x.argument);
+const startsHigherBeta=x=>insideBeta(x) && B.comparePoints(B.name(O.unit(exposed(x)[0])),beta)>0;
 const leafOf=t=>{while(!O.isZero(B.body(t)))t=last(B.body(t));return t;};
 
 const secondBeta=B.after(beta,3);
+const gamma=B.after(beta,4),betaLimit=O.point(3,O.omega);
 
 // The three possible successors of β_n start the β, Ω and α
 // enumerations at the same new bound β_{n+1}.
@@ -527,36 +535,49 @@ function seriesWeight(s) {
     const owner=s.level===1 ? B.anchor(s) : s;
     const above=owner && B.anchor(owner);
     if(s.level===3 && s.index.kind==='number' && !O.isOne(s.index))return O.boundary(s,2);
-    if(above?.level!==3 || above.index.kind!=='number' || !at(s,B.after(above,s.level)))return;
-    const next=B.after(above,3);
-    return s.level===1 ? next : O.boundary(next,1);
+    if(above?.level===3 && above.index.kind==='number')return stepWeight(s,above,B.after(above,3));
 }
 
 function seriesSource(b) {
     if(b.kind!=='point')return;
     const bound=b.level===3 ? b : B.anchor(b);
-    if(bound?.level!==3 || bound.index.kind!=='number' || O.isOne(bound.index))return;
+    if(bound?.level!==3)return;
+    if(O.compare(bound,betaLimit)>=0) {
+        const exponent=O.log(bound.index);
+        if(exponent.kind!=='number' || O.isZero(exponent) || !O.same(O.unit(bound.index),O.omegaPower(exponent)))return;
+        const body=O.multiple(B.apply(gamma),O.coefficient(exponent)-1n);
+        if(b!==bound && !O.same(b,O.boundary(bound,b.level)))return;
+        const count=O.coefficient(bound.index)-1n;
+        const tail=count ? B.apply(secondBeta,O.multiple(B.apply(gamma,body),count)) :
+            b===bound ? O.zero : B.apply(B.after(beta,b.level+1));
+        if(count && b!==bound)return;
+        return {owner:beta,s:gamma,prefix:B.sum([body,tail])};
+    }
+    if(bound.index.kind!=='number' || O.isOne(bound.index))return;
     const owner=O.point(3,O.predecessor(bound.index));
     const s=B.after(owner,b.level===3 ? 1 : b.level+1);
     if(O.same(b,seriesWeight(s)))return {owner,s};
 }
 
 function seriesHead(parts) {
-    let owner=beta;
-    while(parts.length===1 && point(parts[0],B.after(owner,3)) && !O.isZero(parts[0].argument)) {
-        const next=exposed(parts[0]);
-        if(B.comparePoints(B.name(O.unit(next[0])),parts[0].subscript)<=0)break;
-        owner=parts[0].subscript;
+    let owner=beta,copies=1n;
+    while(parts.length===1) {
+        const step=O.unit(parts[0]);
+        if(!point(step,B.after(owner,3)) || O.isZero(step.argument))break;
+        const next=exposed(step);
+        if(B.comparePoints(B.name(O.unit(next[0])),step.subscript)<=0)break;
+        if(copies===1n)copies=O.coefficient(parts[0]);
+        owner=step.subscript;
         parts=next;
     }
-    return parts;
+    return {upper:parts,owner,copies};
 }
 
 const thirdEdge=O.boundary(third,1);
-function upperEdge(b) {
+function upperEdge(b,shifted=false) {
     if(b.kind!=='point' || b.level!==1)return false;
     const host=B.anchor(b);
-    return host?.level===2 && host.index.kind==='number' && O.compare(host,third)>=0 &&
+    return host?.level===2 && (host.index.kind==='number' || shifted && O.isSuccessor(host.index)) && O.compare(host,third)>=0 &&
         O.same(b,O.boundary(host,1));
 }
 
@@ -564,28 +585,259 @@ function upperEdge(b) {
 // A successor below that point still contributes an ω factor.
 export function scopedProject(s,a) {
     if(s.kind!=='point')return O.project(s,a);
+    // At the end of an upper β product, lowering α_{β+1} to β
+    // would erase the point from which the next series starts.
+    if(O.same(s,O.alpha) && principal(a,beta)) {
+        const end=O.unit(O.terms(a.argument).at(-1) ?? O.zero);
+        if(end.kind==='power' && O.compare(O.baseOf(end),secondBeta)>=0 &&
+           O.same(O.unit(O.terms(end.exponent).at(-1)),seriesEdge))return collapse(s,a);
+    }
     if(O.same(s,O.alpha) && a.kind==='projection' && O.same(a.subscript,a.argument)) {
         const folded=foldedPower(a.subscript);
         if(folded)return O.project(s,O.project(P.second,folded));
     }
-    if(s.level===2) {
-        if(!((O.same(s,O.alpha) || O.same(s,P.second)) && upperEdge(O.baseOf(O.unit(O.terms(a)[0] ?? O.zero))) ||
-            O.same(s,third) && O.compare(a,third)>=0))return O.project(s,a);
-    } else if(s.level!==3 || !(O.same(s,beta) || O.same(s,secondBeta)) ||
-              O.compare(a,secondBeta)<0)return O.project(s,a);
+    if(s.level===4) {
+        if(!(O.same(s,gamma) || O.same(s,nextGamma)) || O.compare(a,nextGamma)<0)return O.project(s,a);
+    } else if(s.level===2) {
+        if(!((O.same(s,O.alpha) || O.same(s,P.second)) && upperEdge(O.baseOf(O.unit(O.terms(a)[0] ?? O.zero)),true) ||
+            (O.same(s,third) || movable(s) && O.isSuccessor(s.index)) && O.compare(a,s)>=0))return O.project(s,a);
+    } else if(s.level!==3 || !(O.same(s,beta) || O.same(s,secondBeta)))return O.project(s,a);
+    else if(O.compare(a,secondBeta)<0) {
+        if(!O.same(s,beta) || a.kind!=='sum' || O.compare(a.terms[0],seriesFixed)<0)return O.project(s,a);
+        const tail=O.baseOf(O.unit(a.terms[1]));
+        if(!O.same(tail,beta) && !O.same(tail,seriesEdge) &&
+           !(O.same(tail,seriesLow) && a.terms.length>2))return O.project(s,a);
+    }
     const parts=O.terms(a);
     let i=parts.length;
     while(i && O.compare(parts[i-1],s)<0)i--;
     return O.times(collapse(s,O.join(parts.slice(0,i))),O.omegaPower(O.join(parts.slice(i))));
 }
 
+const movable=a=>a.kind==='point' && a.level===2 && O.compare(a,initial)>=0;
+const relative=(a,offset)=>O.point(2,O.add(a.index,O.natural(offset)));
+const nextIndex=a=>relative(a,1);
+
+// Use the completed α enumeration as the origin of each new point.
+// A repeated call advances the index. A child of that call opens a
+// new level and changes the point at which the Ω index is read.
+function indexWeight(s,origin,owner=P.second) {
+    const host=s.level===2 ? s : B.anchor(s);
+    if(host?.level!==2 || host.index.kind!=='number' || O.compare(host,owner)<0)return;
+    const n=BigInt(host.index.value)-BigInt(owner.index.value);
+    if(s.level===2)return O.boundary(relative(origin,n),1);
+    if(at(s,B.after(host,1)))return relative(origin,n+1n);
+}
+
+function indexSum(parts,origin,final,link,owner) {
+    const result=[];
+    for(let i=0;i<parts.length;i++) {
+        const x=O.unit(parts[i]),s=B.name(x),end=i+1===parts.length;
+        if(B.comparePoints(s,owner)<=0) {
+            const low=seriesExponent(parts.slice(i),origin,undefined,final,link,true);
+            if(!low)return;
+            result.push(low);
+            break;
+        }
+        const weight=indexWeight(s,origin,owner);
+        if(!weight)return;
+        const children=exposed(x);
+        const e=indexSum(children,origin,final && end,end ? link : undefined,owner);
+        if(!e)return;
+        const value=children.length && B.comparePoints(B.name(O.unit(children[0])),s)>0 ?
+            e : O.times(weight,O.omegaPower(e));
+        result.push(O.multiple(value,O.coefficient(parts[i])));
+    }
+    return O.add(...result);
+}
+
+const atIndex=(origin,owner=P.second)=>({owner,slot:B.after(owner,1),anchor:origin,upper:nextIndex(origin)});
+function offsetPoint(origin,x) {
+    return O.point(2,O.add(origin.index,x.index));
+}
+
+// Each descent in the α family advances the finite offset. A new
+// β enumeration instead appends its whole index at the current point.
+function nestedIndex(x,origin) {
+    for(;;) {
+        const owner=x.subscript,child=x.argument;
+        if(O.isZero(child))return O.boundary(origin,1);
+        if(point(child,B.after(owner,1)) && O.isZero(child.argument))return nextIndex(origin);
+        const next=B.after(owner,2);
+        if(point(child,next)) {
+            origin=nextIndex(origin);
+            x=child;
+        } else if(point(child,beta)) {
+            const parts=exposed(child),entry=seriesStart(parts);
+            if(!entry || !movable(entry.base))return;
+            origin=offsetPoint(origin,entry.base);
+            if(entry.i===parts.length)return origin;
+            if(entry.i+1!==parts.length || !point(parts[entry.i],next))return;
+            x=parts[entry.i];
+        } else return;
+    }
+}
+
+function returnAt(previous,value,bound) {
+    if(O.compare(value,O.add(...previous,bound))<0)return scopedProject(bound,value);
+    previous.length=0;
+    return value;
+}
+
+function innerIndex(x,owner,origin,previous,final,link) {
+    if(!previous?.length || !x || !point(x,owner) || O.isZero(x.argument) ||
+        B.comparePoints(B.name(O.unit(exposed(x)[0])),owner)<=0)return;
+    const upper=nextIndex(origin);
+    if(O.compare(firstIndex(previous[0]),upper)<=0)return;
+    const value=raisedSum(exposed(x),origin,final,link,owner);
+    if(value)return returnAt(previous,value,upper);
+}
+
+function raisedSum(parts,origin,final,link,owner=P.second) {
+    const scope=atIndex(origin,owner),out=[];
+    let consumed=false;
+    for(let i=0;i<parts.length;i++) {
+        const t=parts[i],x=O.unit(t),n=O.coefficient(t)-BigInt(consumed);
+        consumed=false;
+        if(!n)continue;
+        if(!point(x,beta)) {
+            const rest=i+1===parts.length && n===1n &&
+                innerIndex(x,B.after(owner,2),scope.upper,out,final,link) ||
+                indexSum(parts.slice(i),origin,final,link,owner);
+            if(!rest)return;
+            out.push(rest);
+            break;
+        }
+        const end=i+1===parts.length;
+        const slot=end ? link : point(leafOf(x),P.self) ? {value:origin} :
+            followingPoint(x,O.unit(parts[i+1]),scope);
+        const value=betaValue(x,scope,final && end,slot,n===1n ? out : undefined);
+        if(!value)return;
+        if(n>1n && (point(leafOf(x),scope.slot) || point(leafOf(x),P.self))) {
+            const earlier=betaValue(x,scope,false,point(leafOf(x),P.self) ? {value:origin} : followingPoint(x,x,scope));
+            if(!earlier)return;
+            out.push(O.multiple(earlier,n-1n),value);
+        } else out.push(O.multiple(value,n));
+        consumed=slot?.used && slot.whole || false;
+    }
+    return O.add(...out);
+}
+
+function indexFactor(x,origin,final,link,level) {
+    const parts=exposed(x),upper=nextIndex(origin);
+    let k=0;
+    while(k<parts.length && B.comparePoints(B.name(O.unit(parts[k])),P.second)>0)k++;
+    const low=seriesExponent(parts.slice(k),origin,undefined,final,link,true);
+    if(!low)return;
+    if(!k)return O.times(O.boundary(origin,1),O.omegaPower(low));
+    const high=raisedSum(parts.slice(0,k),origin,final && k===parts.length,k===parts.length ? link : undefined);
+    if(!high)return;
+    if(level?.inside)return O.add(high,low);
+    const boundary=O.boundary(upper,1);
+    if(O.compare(high,boundary)>=0 && O.compare(high,O.times(boundary,upper))<0)
+        return O.times(O.project(upper,high),O.omegaPower(low));
+    if(O.same(O.unit(high),upper)) {
+        const bound=O.point(1,O.add(origin,O.natural(2)));
+        return O.times(collapse(bound,O.multiple(bound,O.coefficient(high))),O.omegaPower(low));
+    }
+    if(!level)return scopedProject(upper,O.add(high,low));
+    level.raised=upper;
+    if(O.isZero(low))return high;
+    return O.add(high,scopedProject(upper,O.add(high,low)));
+}
+
 // A terminal Ω_{α+2} is open one family above Ω₂. Inside the current
 // product it takes the current leading value. At the right edge the
 // next β summand supplies that value instead.
-function seriesExponent(parts,origin,scope,final,link) {
+const nextGamma=B.after(gamma,4),gammaEdge=O.boundary(gamma,3);
+function stepWeight(s,from,to) {
+    if(s.level>from.level+1 || !at(s,B.after(from,s.level)))return;
+    return s.level===1 ? to : O.boundary(to,s.level-1);
+}
+function stepSource(x,from,to) {
+    if(x.kind!=='point')return;
+    const level=O.same(x,to) ? 1 : x.level+1;
+    if(level>from.level+1)return;
+    const s=B.after(from,level),weight=stepWeight(s,from,to);
+    if(weight && O.same(x,weight))return s;
+}
+
+// The same successor can be read above its current family, or inside
+// a new enumeration of the next family. Only the former has a return.
+function higherArgument(parts) {
+    const first=parts[0] && O.unit(parts[0]);
+    if(!first)return;
+    const s=first.subscript;
+    if(!s || s.level>gamma.level)return;
+    if(point(first,gamma)) {
+        const child=first.argument;
+        if(!child.subscript || !O.isZero(child.argument))return;
+        const factor=stepWeight(child.subscript,beta,gamma);
+        if(!factor)return;
+        const end=parts[1];
+        if((child.subscript.level===1) ? parts.length!==2 || !O.isOne(end) : parts.length!==1)return;
+        const exponent=O.add(O.multiple(factor,O.coefficient(parts[0])),
+            child.subscript.level===4 ? O.one : O.zero);
+        return O.times(gammaEdge,O.omegaPower(exponent));
+    }
+    const factor=stepWeight(s,gamma,nextGamma);
+    if(!factor || parts.length!==1 || first.argument.kind!=='number')return;
+    if(s.level===4 && O.isZero(first.argument))
+        return O.add(factor,O.times(collapse(nextGamma,factor),O.omega));
+    return O.multiple(O.times(factor,O.omegaPower(first.argument)),O.coefficient(parts[0]));
+}
+function readHigherArgument(a) {
+    const parts=O.terms(a),first=parts[0];
+    if(!first)return;
+    const base=O.baseOf(O.unit(first));
+    if(O.same(base,gammaEdge)) {
+        if(parts.length!==1 || O.coefficient(first)!==1n)return;
+        const power=O.terms(O.difference(base,O.log(first)));
+        const s=power[0] && stepSource(O.unit(power[0]),beta,gamma);
+        if(!s || (s.level===4 ? power.length!==2 || !O.isOne(power[1]) : power.length!==1))return;
+        const more=O.multiple(B.apply(gamma,B.apply(s)),O.coefficient(power[0]));
+        return s.level===1 ? B.sum([more,O.one]) : more;
+    }
+    const s=stepSource(base,gamma,nextGamma);
+    if(!s)return;
+    if(parts.length===2 && s.level===4 && O.same(a,O.add(base,O.times(collapse(nextGamma,base),O.omega))))
+        return B.apply(s);
+    const shift=O.difference(base,O.log(first));
+    if(parts.length===1 && shift.kind==='number')return O.multiple(B.apply(s,shift),O.coefficient(first));
+}
+
+// A completed higher enumeration starts a new β index. A second
+// occurrence multiplies its weight by ω, while a return adds indices.
+function limitSeries(x,closed=false) {
+    const parts=exposed(x),first=parts[0] && O.unit(parts[0]);
+    const repeat=first && point(first,gamma) && O.isZero(first.argument);
+    const index=repeat ? O.omegaPower(O.natural(O.coefficient(parts[0])+1n)) : O.omega;
+    const base=O.point(3,index),rest=repeat ? parts.slice(1) : parts;
+    if(!rest.length)return base;
+    if(!repeat) {
+        const argument=higherArgument(parts);
+        if(argument)return collapse(gamma,argument);
+    }
+    if(rest.length!==1)return;
+    const child=O.unit(rest[0]),n=O.coefficient(rest[0]);
+    if(point(child,B.after(beta,1)) && O.isZero(child.argument))
+        return O.times(O.power(base,O.natural(n)),closed ? base : secondBeta);
+    if(n!==1n)return;
+    if(point(child,B.after(beta,2)) && O.isZero(child.argument))return O.boundary(base,1);
+    if(point(child,secondBeta)) {
+        if(O.isZero(child.argument))return O.boundary(base,2);
+        const next=O.unit(child.argument);
+        if(point(next,gamma)) {
+            const value=limitSeries(next);
+            if(value?.level===3)return O.point(3,O.add(index,O.multiple(value.index,O.coefficient(child.argument))));
+        }
+    }
+}
+
+function seriesExponent(parts,origin,scope,final,link,inPower=false) {
     const out=[];
-    const inner=scope===nested && origin!==beta;
-    const marker=inner ? nested.slot : P.self;
+    const inner=scope?.slot;
+    const marker=inner ? scope.slot : P.self;
     for(let i=0;i<parts.length;i++) {
         const term=parts[i],x=O.unit(term),n=O.coefficient(term);
         const end=i+1===parts.length;
@@ -597,24 +849,50 @@ function seriesExponent(parts,origin,scope,final,link) {
                 else if(link) {
                     link.used=true;
                     value=link.value;
-                } else value=inner ? third : P.second;
+                } else value=inner ? scope.upper ?? third : P.second;
                 out.push(value);
                 continue;
             }
             if(point(O.unit(x.argument),B.after(marker,1)) && O.isZero(O.unit(x.argument).argument)) {
-                value=origin===beta ? O.multiple(beta,O.coefficient(x.argument)) : O.boundary(origin,1);
+                const bound=O.boundary(origin,1);
+                const count=O.coefficient(x.argument);
+                value=origin===beta ? (inPower ? collapse(seriesLow,O.multiple(seriesLow,count)) : O.multiple(beta,count)) :
+                    (inPower || i>0 || count>1n) && movable(origin) ? collapse(bound,O.multiple(bound,count)) : bound;
             } else {
                 const e=seriesExponent(exposed(x),origin,scope,final && end,end ? link : undefined);
                 if(e)value=O.times(origin,O.omegaPower(e));
             }
+        } else if(origin===beta && point(x,gamma)) {
+            const closed=n===1n && point(O.unit(x.argument),B.after(beta,1)) &&
+                O.isZero(O.unit(x.argument).argument) && i+1<parts.length &&
+                point(parts[i+1],gamma) && O.isZero(parts[i+1].argument);
+            value=limitSeries(x,closed);
+            if(closed)i++;
         } else if(origin===beta && B.comparePoints(B.name(x),beta)>=0) {
             const base=point(x,beta) ? seriesEdge : seriesWeight(x.subscript);
             if(!base)return;
-            const e=seriesExponent(exposed(x),origin,scope,final && end,end ? link : undefined);
-            if(e)value=O.times(base,O.omegaPower(e));
+            const e=seriesExponent(exposed(x),origin,scope,final && end,end ? link : {value:beta},true);
+            if(e)value=startsHigherBeta(x) ? scopedProject(secondBeta,e) : O.times(base,O.omegaPower(e));
+        } else if(origin===beta && point(x,P.second) && point(x.argument,nested.slot) && O.isZero(x.argument.argument)) {
+            value=inPower ? collapse(seriesSelf,seriesSelf) : O.add(seriesLow,beta);
+        } else if(!scope && point(x,P.second) && movable(origin)) {
+            value=indexFactor(x,origin,final && end,end ? link : undefined) ?? raisedFactor(x,origin);
+        } else if(inner && scope.anchor && aboveSecond(x)) {
+            value=indexFactor(x,scope.anchor,final && end,end ? link : undefined);
+        } else if(inner && scope.anchor && point(x,B.after(scope.owner,2))) {
+            if(!O.isZero(x.argument) && B.comparePoints(B.name(O.unit(exposed(x)[0])),x.subscript)<=0) {
+                const power=seriesExponent(exposed(x),origin,scope,final && end,end ? link : undefined,true);
+                if(power)value=O.times(O.boundary(origin,1),O.omegaPower(power));
+            } else value=nestedIndex(x,origin);
         } else if(inner && point(x,third) && O.isZero(x.argument)) {
             value=O.boundary(origin,1);
-        } else value=factorValue(x,inner ? P.second : origin,scope,final && end);
+        } else if(inner && scope.anchor && point(x,P.self) && point(x.argument,nextSelf) && O.isZero(x.argument.argument)) {
+            const bound=O.boundary(scope.anchor,1);
+            value=collapse(bound,bound);
+        } else if(inner && (scope.anchor || scope.head) && point(x,P.self) && end && link && O.isZero(x.argument)) {
+            value=link.value;
+            link.used=true;
+        } else value=factorValue(x,inner ? scope.anchor ?? P.second : origin,scope,final && end);
         if(!value)return;
         if(final && end && n>1n && point(x,scope?.next ?? lower) && O.isZero(x.argument))
             out.push(O.multiple(O.alpha,n-1n),value);
@@ -623,53 +901,145 @@ function seriesExponent(parts,origin,scope,final,link) {
     return O.add(...out);
 }
 
+const seriesOwner=scope=>scope?.head ? B.after(scope.owner,2) : P.second;
+function seriesLayer(head,scope) {
+    const owner=seriesOwner(scope);
+    return {owner,slot:B.after(owner,1),upper:scopedProject(beta,O.add(head,seriesEdge)),head};
+}
+function startsSeries(x,scope) {
+    return point(x,seriesOwner(scope)) && !O.isZero(x.argument) && point(O.unit(exposed(x)[0]),beta);
+}
+
 // The argument of ψ_β starts at α_{β+1}·ω. A run of β children
 // contributes the exponent. A further β leaf closes that exponent.
-function seriesDigits(parts,scope,final,link) {
+function seriesDigits(parts,scope,final,link,upper) {
     const digits=[];
-    let i=0,closes=false;
+    let i=0,closes=false,consumed=false,extension;
     while(i<parts.length && point(O.unit(parts[i]),beta)) {
         const child=O.unit(parts[i]),end=i+1===parts.length;
+        const body=exposed(child);
+        if(end && O.coefficient(parts[i])===1n && body.length && startsSeries(body.at(-1),scope)) {
+            const value=seriesExponent([...body.slice(0,-1),B.apply(beta)],beta,scope,false);
+            if(!value)return;
+            digits.push(O.omegaPower(value));
+            extension=body.at(-1);
+            closes=false;
+            i++;
+            break;
+        }
         const slot=end ? link : {value:beta};
-        const value=seriesExponent(exposed(child),beta,scope,final && end,slot);
+        const value=seriesExponent(body,beta,scope,final && end,slot,true);
         if(!value)return;
-        digits.push(O.multiple(O.omegaPower(value),O.coefficient(parts[i])));
+        const n=O.coefficient(parts[i]);
+        const digit=upper && startsHigherBeta(child) ? x=>scopedProject(secondBeta,x) : O.omegaPower;
+        if(end && n>1n && point(leafOf(child),scope?.slot ?? P.self)) {
+            const earlier=seriesExponent(body,beta,scope,false,{value:beta},true);
+            if(!earlier)return;
+            digits.push(O.multiple(digit(earlier),n-1n),digit(value));
+        } else digits.push(O.multiple(digit(value),n));
         if(insideBeta(child))closes=point(leafOf(child),beta);
         i++;
-        if(slot?.used && !end && O.isOne(parts[i]))i++;
+        if(slot?.used && !end && parts[i].kind==='number') {
+            if(O.isOne(parts[i]))i++;
+            else consumed=true;
+        }
     }
     if(closes)digits.push(O.one);
-    return {power:O.add(...digits),i};
+    return {power:O.add(...digits),i,consumed,extension};
+}
+
+// Entering β through the last α factor moves the factor to its
+// upper point. Read the new series relative to that α binding.
+function openSeries(parts) {
+    const path=B.spine(O.join(parts));
+    for(let i=0;i+1<path.length;i++) {
+        const {point:s,before}=path[i];
+        if(s.level!==2 || !at(s,P.second) && !seriesWeight(s))continue;
+        const next=B.after(s,3),child=path[i+1];
+        const closed=i+2===path.length && O.isZero(child.before) && at(child.point,B.after(s,1));
+        if(closed && at(s,P.second))return;
+        if(!closed && !at(child.point,next))return;
+        const body=B.sum([before,B.apply(next)]);
+        const head=O.terms(B.enclose(path,body,0,i-1));
+        if(closed)return {head};
+        const argument=B.enclose(path,O.zero,i+1);
+        const inner=at(s,P.second) ? argument : B.rebind(argument,{point:s,image:P.second});
+        return {head,branch:B.apply(P.second,inner)};
+    }
+}
+
+function restoreSeries(high,child) {
+    const path=B.spine(high),last=path.at(-1);
+    const q=last.point;
+    if(q.level!==3 || q.index.kind!=='number')return;
+    const s=O.isOne(q.index) ? P.second : B.after(O.point(3,O.predecessor(q.index)),2);
+    const body=!child ? B.apply(B.after(s,1)) : at(s,P.second) ? child : B.rebind(child,{point:P.second,image:s});
+    return B.enclose(path,B.sum([last.before,B.apply(s,body)]),0,path.length-2);
 }
 
 function seriesStart(parts,scope,final,link) {
     let k=0;
     while(k<parts.length && B.comparePoints(B.name(O.unit(parts[k])),beta)>0)k++;
-    const digits=seriesDigits(parts.slice(k),scope,final,link);
+    const digits=seriesDigits(parts.slice(k),scope,final,link,k>0);
     if(!digits)return;
-    let argument;
+    let argument,opened;
     if(!k) {
         argument=O.times(seriesEdge,O.omegaPower(O.add(O.one,digits.power)));
     } else {
-        const upper=seriesHead(parts.slice(0,k));
-        const head=seriesExponent(upper,beta,scope,final && k===parts.length);
+        if(!scope && k===parts.length)opened=openSeries(parts);
+        const {upper,owner,copies}=seriesHead(opened?.head ?? parts.slice(0,k));
+        const slot=k<parts.length ? {value:beta} : undefined;
+        let head=seriesExponent(upper,beta,scope,final && k===parts.length,slot);
+        if(slot?.used && parts[k].kind==='number')digits.consumed=true;
         if(!head)return;
-        const closes=B.name(leafOf(O.unit(upper.at(-1)))).level===beta.level;
+        if(copies>1n)head=O.add(head,O.multiple(collapse(B.after(owner,3),head),copies-1n));
+        const closes=!opened && B.name(leafOf(O.unit(upper.at(-1)))).level===beta.level;
         const power=O.add(closes ? O.one : O.zero,digits.power);
         argument=O.isZero(power) ? head : O.add(head,scopedProject(secondBeta,O.add(head,power)));
     }
-    return {base:scopedProject(beta,argument),argument,i:k+digits.i};
+    let i=k+digits.i,branch=opened?.branch ?? digits.extension;
+    let count=1n;
+    // Below a completed β argument the next α opens a new summand.
+    if(O.compare(argument,seriesFixed)>=0 && i<parts.length &&
+       startsSeries(O.unit(parts[i]),scope)) {
+        branch=parts[i++];
+    }
+    if(branch) {
+        const group=exposed(O.unit(branch)),inner=seriesLayer(argument,scope);
+        const children=exposed(O.unit(group[0]));
+        let slot=link;
+        if(group.length>1) {
+            if(group.length!==2 || !point(group[1],beta) || !point(leafOf(O.unit(group[0])),inner.slot))return;
+            const following=exposed(group[1]),after=betaBase(following,inner,final,link);
+            if(!after || after.i!==following.length)return;
+            slot={value:scopedProject(beta,O.add(argument,after.argument))};
+        }
+        const continuation=betaBase(children,inner,final && i===parts.length,slot);
+        if(group.length>1 && !slot.used)return;
+        if(!continuation || continuation.i!==children.length)return;
+        let tail=continuation.argument;
+        if(k && startsHigherBeta(O.unit(group[0]))) {
+            const terms=O.terms(tail);
+            let j=terms.length;
+            while(j && O.compare(terms[j-1],secondBeta)<0)j--;
+            tail=O.add(collapse(secondBeta,O.join(terms.slice(0,j))),O.join(terms.slice(j)));
+        }
+        argument=O.add(argument,O.multiple(tail,O.coefficient(branch)));
+        count=O.coefficient(group[0]);
+    }
+    return {base:O.multiple(scopedProject(beta,argument),count),argument,i,consumed:digits.consumed};
 }
 
 function betaBase(parts,scope,final,link) {
     const first=seriesStart(parts,scope,final,link);
     if(!first)return;
     let {base,argument,i}=first;
-    if(scope!==nested && (principal(base,beta) || base.kind==='indexed')) {
+    if(scope!==nested && (principal(base,beta) || base.kind==='indexed' || scope?.head)) {
         const start=i;
         while(i<parts.length) {
             const part=O.unit(parts[i]);
-            if(!point(part,P.second) && !(point(part,P.self) && point(O.unit(part.argument),nextSelf)))break;
+            const marker=scope?.head ? scope.slot : P.self;
+            if(!point(part,P.second) && !(point(part,marker) && point(O.unit(part.argument),B.after(marker,1))))break;
             i++;
         }
         if(start<i) {
@@ -679,18 +1049,40 @@ function betaBase(parts,scope,final,link) {
             base=scopedProject(beta,argument);
         }
     }
-    return {base,argument,i};
+    if(scope?.anchor && movable(base))base=offsetPoint(scope.anchor,base);
+    return {base,argument,i,consumed:first.consumed};
 }
 
-function betaValue(x,scope,final,link) {
+function betaValue(x,scope,final,link,previous) {
     const parts=exposed(x),first=betaBase(parts,scope,final,link);
     if(!first)return;
     const {base,i}=first;
+    const term=parts[i];
+    if(scope?.anchor && movable(base) && i+1===parts.length) {
+        const high=innerIndex(term,B.after(scope.owner,2),base,previous,final,link);
+        if(high)return high;
+    }
+    if(!scope && movable(base) && term && aboveSecond(O.unit(term))) {
+        const last=i+1===parts.length,n=O.coefficient(term);
+        const upper=nextIndex(base);
+        const level={inside:previous?.length && O.compare(firstIndex(previous[0]),upper)>0};
+        const high=indexFactor(O.unit(term),base,final && last,last ? link : undefined,level);
+        if(high) {
+            const low=seriesExponent(parts.slice(i+1),base,scope,final,link);
+            if(!low)return;
+            if(!level.raised && !level.inside)return O.times(base,O.omegaPower(O.add(O.multiple(high,n),low)));
+            if(!level.inside && last && n===1n)return high;
+            const copies=O.multiple(collapse(upper,high),n-1n);
+            const value=O.add(high,copies,low);
+            if(!level.inside)return O.add(high,scopedProject(upper,value));
+            return returnAt(previous,value,upper);
+        }
+    }
     const power=seriesExponent(parts.slice(i),base,scope,final,link);
-    if(power)return O.times(base,O.omegaPower(power));
+    if(power)return O.times(base,O.omegaPower(first.consumed ? O.predecessor(power) : power));
 }
 
-function headValue(x,scope,final=true,link) {
+function headValue(x,scope,final=true,link,previous) {
     if(aboveSecond(x)) {
         let t=x;
         while(t.argument.kind==='projected' && point(t.argument,B.after(t.subscript,2)) &&
@@ -713,7 +1105,7 @@ function headValue(x,scope,final=true,link) {
         return factorExponent(parts,P.second,scope,final);
     }
     if(!point(x,beta))return factorValue(x,P.second,scope,final);
-    return betaValue(x,scope,final,link);
+    return betaValue(x,scope,final,link,previous);
 }
 
 function readFactors(x,origin,scope) {
@@ -726,25 +1118,209 @@ function readFactors(x,origin,scope) {
     return B.sum(parts);
 }
 
-function readSeriesExponent(t,origin,scope,link,inside=false) {
+function indexSource(b,origin,point=P.second) {
+    if(b.kind!=='point')return;
+    const host=b.level===2 ? b : B.anchor(b);
+    if(!movable(host ?? O.zero) || O.compare(host,origin)<=0)return;
+    const n=O.difference(origin.index,host.index);
+    if(n.kind!=='number')return;
+    const owner=O.point(2,O.add(O.predecessor(point.index),n));
+    const s=B.after(owner,b.level===1 ? 2 : 1);
+    const weight=indexWeight(s,origin,point);
+    if(weight && O.same(weight,b))return s;
+}
+
+function readRaisedBeta(x,origin,link,pending,host=P.second) {
+    if(x.kind==='projection' && O.same(x.argument,x.subscript) && x.subscript.level===1) {
+        const bound=O.origin(x.subscript);
+        if(!movable(bound))return;
+        const start=readRaisedBeta(bound,origin,link,pending,host),slot=B.after(host,1);
+        if(start)return B.apply(beta,B.sum([start.argument,B.apply(slot,B.apply(B.after(slot,1)))]));
+        return;
+    }
+    const lead=O.baseOf(x),edge=lead.kind==='point' && lead.level===1;
+    const base=edge ? B.anchor(lead) : lead;
+    if(!base || !movable(base) || O.compare(base,origin)<=0 || edge && !O.same(lead,O.boundary(base,1)))return;
+    const delta=O.difference(origin.index,base.index);
+    if(O.compare(delta,O.omega)<0)return;
+    const parts=O.terms(delta).slice();
+    const local={};
+    const power=O.log(x),rest=O.difference(lead,power);
+    const extra=readSeriesExponent(rest,base,atIndex(origin,host),local);
+    if(!extra)return;
+    const startDepth=BigInt(host.index.value);
+    let depth=parts.reduce((n,t)=>n+O.coefficient(t),startDepth-1n);
+    if(depth>0xffffffffn)throw new RangeError('展开 α 下标所需的作用域数超过 JS 数组长度');
+    const owner=n=>O.point(2,O.natural(n));
+    let branch=edge && !O.same(rest,power) ? B.apply(owner(depth+1n)) : O.zero;
+    if(O.isSuccessor(delta)) {
+        if(!edge)branch=B.apply(B.after(owner(depth),1));
+        for(let n=O.coefficient(parts.pop());n>0n;n--)branch=B.apply(owner(depth--),branch);
+    }
+    let entry;
+    for(let i=parts.length-1;i>=0;i--) {
+        const start=O.point(2,O.unit(parts[i])),prefix=readBeta(start,start,atIndex(origin,host),local);
+        if(!prefix)return;
+        for(let n=O.coefficient(parts[i]);n>0n;n--) {
+            entry=B.apply(beta,B.sum([prefix.argument,branch,depth===startDepth ? extra : O.zero]));
+            if(depth>startDepth)branch=B.apply(owner(depth--),entry);
+        }
+    }
+    if(!local.target)return entry;
+    if(O.same(local.target,origin)) {
+        if(link)link.target=origin;
+        return entry;
+    }
+    const next=readRaisedBeta(local.target,origin,undefined,undefined,host);
+    if(next && pending) {
+        pending.follow=next;
+        return entry;
+    }
+    if(next)return B.sum([entry,next]);
+}
+
+function beforeIndex(x) {
+    if(!movable(x))return;
+    const parts=O.terms(x.index),last=parts.at(-1);
+    return O.point(2,O.join([...parts.slice(0,-1),...O.terms(O.multiple(O.unit(last),O.coefficient(last)-1n))]));
+}
+
+function readInnerIndex(value,origin,host,link) {
+    const terms=O.terms(value);
+    if(terms.length<2)return;
+    const first=firstIndex(O.unit(terms[0]));
+    if(!movable(first) || O.compare(first,nextIndex(origin))<=0)return;
+    const term=O.unit(terms.at(-1)),base=O.baseOf(term);
+    const projected=base.kind==='projection' && movable(base.subscript) && O.isSuccessor(base.subscript.index);
+    let prior=beforeIndex(projected ? base.subscript : base),cut;
+    if(!projected && term.kind==='power' && movable(base) && O.compare(base,first)<0) {
+        const shift=O.terms(O.difference(base,O.log(term)));
+        const anchor=beforeIndex(shift.at(-1) ?? O.zero);
+        if(anchor && O.compare(anchor,origin)>0 && O.compare(anchor,base)<0) {
+            prior=anchor;
+            cut=O.times(base,O.omegaPower(O.add(...shift.slice(0,-1),anchor)));
+        }
+    }
+    if(!prior || O.compare(prior,origin)<=0 || O.compare(prior,first)>=0)return;
+    const previous=O.join(cut ? [...terms.slice(0,-1),cut] : terms.slice(0,-1));
+    const argument=projected ? O.add(base.argument,O.difference(base,O.log(term))) : value;
+    const next=B.after(host,2);
+    const opening=O.same(prior,nextIndex(origin)) ? undefined : readRaisedBeta(prior,origin,undefined,undefined,host);
+    if(!opening && !O.same(prior,nextIndex(origin)))return;
+    const prefix=readIndexSum(previous,origin,undefined,host);
+    const body=readIndexSum(argument,prior,link,next);
+    if(!prefix || !body)return;
+    const branch=B.apply(next,body);
+    return B.sum([prefix,opening ? B.apply(beta,B.sum([opening.argument,branch])) : branch]);
+}
+
+function readIndexSum(value,origin,link,host=P.second) {
+    const inner=readInnerIndex(value,origin,host,link);
+    if(inner)return inner;
+    const parts=O.terms(value),out=[];
+    let follow;
+    for(let i=0;i<parts.length;i++) {
+        const t=parts[i],x=O.unit(t),b=O.baseOf(x),s=indexSource(b,origin,host);
+        if(!s && O.compare(b,nextIndex(origin))>=0) {
+            const pending={};
+            const entry=readRaisedBeta(x,origin,i+1===parts.length ? link : undefined,pending,host);
+            if(!entry)return;
+            if(follow && B.compare(entry,follow)<=0)out.push(follow);
+            follow=pending.follow;
+            out.push(O.multiple(entry,O.coefficient(t)));
+            continue;
+        }
+        if(follow) {
+            out.push(follow);
+            follow=undefined;
+        }
+        if(!s) {
+            const rest=readSeriesExponent(O.join(parts.slice(i)),origin,undefined,link);
+            if(!rest)return;
+            out.push(rest);
+            break;
+        }
+        const power=O.difference(b,O.log(x));
+        const body=readIndexSum(power,origin,i+1===parts.length ? link : undefined,host);
+        if(!body)return;
+        out.push(O.multiple(B.apply(s,body),O.coefficient(t)));
+    }
+    if(follow)out.push(follow);
+    return B.sum(out);
+}
+
+function readIndexFactor(x,origin,link) {
+    const base=O.baseOf(x);
+    if(base.kind!=='point' || base.level!==1 || O.compare(base.index,origin)<=0 ||
+       O.compare(base.index,nextIndex(origin))>=0)return;
+    const exponent=O.difference(base,O.log(x));
+    const parts=O.terms(O.difference(O.successor(origin),base.index)),out=[];
+    for(const part of parts) {
+        const digits=readSeriesExponent(O.log(O.unit(part)),origin,undefined,O.isZero(exponent) ? link : undefined);
+        if(!digits)return;
+        out.push(O.multiple(B.apply(third,digits),O.coefficient(part)));
+    }
+    const rest=readSeriesExponent(exponent,origin,undefined,link);
+    if(rest)return B.apply(P.second,B.sum([...out,rest]));
+}
+
+function firstIndex(x) {
+    let base=O.baseOf(x);
+    while(base.kind==='point' && base.level===1)base=O.unit(O.terms(base.index)[0]);
+    if(base.kind==='point' && base.level===2 &&
+       (base.index.kind==='sum' || base.index.kind==='multiple'))base=O.point(2,O.unit(O.terms(base.index)[0]));
+    return base;
+}
+
+function readSeriesExponent(t,origin,scope,link,inside=false,owner=beta) {
     const parts=O.terms(t),out=[];
-    const local=scope===nested && origin!==beta;
-    const marker=local ? nested.slot : P.self;
+    const local=scope?.slot;
+    const marker=local ? scope.slot : P.self;
     for(let i=0;i<parts.length;i++) {
         const part=parts[i],x=O.unit(part),b=O.baseOf(x),n=O.coefficient(part);
         const end=i+1===parts.length;
         let u;
         const high=origin===beta && seriesSource(b);
         if(inside && O.same(x,beta)) {
-            out.push(B.apply(P.self,O.multiple(B.apply(nextSelf),n)));
+            const preceding=out.at(-1);
+            if(preceding && point(preceding,P.second) && O.isZero(preceding.argument) && n===1n)
+                out[out.length-1]=B.apply(P.second,B.apply(nested.slot));
+            else out.push(B.apply(marker,O.multiple(B.apply(B.after(marker,1)),n)));
             continue;
         }
-        if(high) {
+        if(origin===beta && principal(x,gamma)) {
+            const body=readHigherArgument(x.argument);
+            if(!body)return;
+            u=B.apply(gamma,body);
+        } else if(origin===beta && principal(b,secondBeta) && O.compare(b.argument,secondBeta)>=0) {
+            const value=O.add(b.argument,O.difference(b,O.log(x)));
+            const child=readSeriesExponent(value,beta,scope,end ? link : undefined);
+            if(!child)return;
+            u=B.apply(beta,child);
+        } else if(high) {
+            if(high.s===gamma && O.same(b,betaLimit) && x.kind==='power' && n===1n) {
+                const factors=O.terms(O.log(x)),closed=factors.length===1;
+                if(O.same(O.unit(factors[0]),b) && (closed || factors.length===2 && O.same(factors[1],secondBeta))) {
+                    const count=O.coefficient(factors[0])-BigInt(closed);
+                    out.push(B.apply(gamma,O.multiple(B.apply(B.after(beta,1)),count)));
+                    if(closed)out.push(B.apply(gamma));
+                    continue;
+                }
+            }
             const shift=O.difference(b,O.log(x));
-            const extra=readSeriesExponent(shift,origin,scope,end ? link : undefined);
+            const extra=readSeriesExponent(shift,origin,scope,end ? link : undefined,false,high.owner);
             if(!extra)return;
-            u=B.apply(high.s,extra);
-            for(let n=BigInt(high.owner.index.value);n>1n;n--)u=B.apply(O.point(3,O.natural(n)),u);
+            u=O.multiple(B.apply(high.s,high.prefix ? B.sum([high.prefix,extra]) : extra),n);
+            for(let j=BigInt(high.owner.index.value);j>BigInt(owner.index.value);j--)u=B.apply(O.point(3,O.natural(j)),u);
+            out.push(u);
+            continue;
+        } else if(origin===beta && i===1 && out.length===1 && x.kind==='projection' &&
+                  x.subscript.kind==='point' && x.subscript.level===3 && x.subscript.index.kind==='number' &&
+                  O.compare(x.subscript,secondBeta)>0 && O.same(x.argument,parts[0])) {
+            const previous=out.at(-1);
+            if(!point(previous,O.point(3,O.predecessor(x.subscript.index))))return;
+            out[out.length-1]=O.multiple(previous,n+1n);
+            continue;
         } else if(O.same(b,origin) || origin===beta && O.same(b,seriesEdge)) {
             const s=O.same(b,origin) ? marker : beta;
             const shift=O.difference(b,O.log(x));
@@ -752,15 +1328,34 @@ function readSeriesExponent(t,origin,scope,link,inside=false) {
             if(!extra)return;
             if(end && O.isZero(extra) && s===marker && link)link.target=origin;
             u=B.apply(s,extra);
+        } else if(local && scope.upper && O.same(x,scope.upper)) {
+            u=B.apply(marker);
+        } else if(local && scope.head && end && link && principal(x,beta) && O.compare(x.argument,scope.head)>0) {
+            link.continuation=O.difference(scope.head,x.argument);
+            u=B.apply(marker);
         } else if(end && link && O.compare(x,initial)>=0 && O.compare(x,origin)<0 &&
                   (x.kind==='point' && x.level===2 || principal(x,beta) || x.kind==='indexed') && n===1n) {
             link.target=x;
-            u=B.apply(marker);
-        } else if(local && O.same(x,O.boundary(origin,1))) {
-            u=B.apply(third);
-        } else if(origin===beta && principal(x,seriesLow) && O.same(x.argument,seriesLow)) {
+            u=B.apply(local && (scope.head || scope.anchor && O.same(x,scope.anchor)) ? P.self : marker);
+        } else if(local && scope.anchor && principal(x,scope.upper)) {
+            u=readIndexedBranch(x.argument,scope.anchor,end ? link : undefined);
+        } else if(!scope && movable(origin) && principal(x,nextIndex(origin))) {
+            u=readIndexedBranch(x.argument,origin,end ? link : undefined);
+        } else if(!scope && movable(origin) && principal(x,O.boundary(origin,1)) && O.same(O.unit(x.argument),x.subscript)) {
+            u=B.apply(P.self,O.multiple(B.apply(nextSelf),O.coefficient(x.argument)));
+        } else if(!scope && movable(origin) && b.kind==='point' && b.level===1 && O.compare(b,origin)>0) {
+            u=readIndexFactor(x,origin,end ? link : undefined);
+        } else if(local && scope.anchor && principal(x,O.boundary(scope.anchor,1)) && O.same(x.subscript,x.argument)) {
             u=B.apply(P.self,B.apply(nextSelf));
-        } else u=readFactor(x,local ? P.second : origin,scope);
+        } else if(local && O.same(b,O.boundary(origin,1))) {
+            const exponent=readSeriesExponent(O.difference(b,O.log(x)),origin,scope,end ? link : undefined);
+            if(!exponent)return;
+            u=B.apply(scope.owner ? B.after(scope.owner,2) : third,exponent);
+        } else if(origin===beta && principal(x,seriesSelf) && O.same(x.argument,seriesSelf)) {
+            u=B.apply(P.second,B.apply(nested.slot));
+        } else if(origin===beta && principal(x,seriesLow) && O.same(O.unit(x.argument),seriesLow)) {
+            u=B.apply(marker,O.multiple(B.apply(B.after(marker,1)),O.coefficient(x.argument)));
+        } else u=readFactor(x,local ? scope.anchor ?? P.second : origin,scope);
         if(!u)return;
         out.push(O.multiple(u,n));
     }
@@ -775,63 +1370,152 @@ function seriesArgument(b) {
     return O.times(seriesEdge,b.index);
 }
 
+function readIndexedBranch(x,origin,link) {
+    const lead=O.baseOf(O.unit(O.terms(x)[0])),s=indexSource(lead,origin);
+    if(!s && O.compare(lead,nextIndex(origin))<0)return;
+    let part=readIndexSum(x,origin,link);
+    if(!part)return;
+    const owner=s ? B.anchor(s) ?? O.point(2,O.predecessor(s.index)) : P.second;
+    for(let n=BigInt(owner.index.value);n>1n;n--)part=B.apply(O.point(2,O.natural(n)),part);
+    return part;
+}
+
 function readBeta(x,base,scope,link) {
     const argument=seriesArgument(base);
     if(!argument)return;
-    const terms=O.terms(argument),main=terms[0];
+    const terms=O.terms(argument),main=terms[0] && O.unit(terms[0]);
     if(!main)return;
     const out=[];
-    let power=O.zero,k=0;
-    if(O.compare(main,secondBeta)>=0) {
+    let power=O.zero,k=0,finish=false,upperTail,reopen=false;
+    const upper=O.compare(main,secondBeta)>=0;
+    if(upper) {
         while(k<terms.length && O.compare(terms[k],secondBeta)>=0)k++;
         const head=O.join(terms.slice(0,k));
-        const high=readSeriesExponent(head,beta,scope);
+        const slot={};
+        const high=readSeriesExponent(head,beta,scope,slot);
+        finish=slot.target===beta && k===terms.length;
         if(!high)return;
         out.push(high);
         const closes=B.name(leafOf(last(high))).level===beta.level;
         const term=terms[k],returned=term && O.baseOf(O.unit(term));
-        if(returned && principal(returned,secondBeta) && O.compare(returned.argument,head)>=0) {
+        if(returned && principal(returned,secondBeta) && O.compare(returned.argument,head)<=0 && O.same(returned,O.unit(term))) {
+            upperTail=returned.argument;
+        } else if(returned && principal(returned,secondBeta) && O.compare(returned.argument,head)>=0) {
             if(O.coefficient(term)!==1n)return;
             power=O.add(O.difference(head,returned.argument),O.difference(returned,O.log(term)));
             k++;
         }
         if(closes) {
-            if(O.isZero(power))return;
-            power=O.difference(O.one,power);
+            if(O.isZero(power))reopen=true;
+            else power=O.difference(O.one,power);
         }
     } else {
-        if(!O.same(O.baseOf(main),seriesEdge) || O.coefficient(main)!==1n)return;
+        if(!O.same(O.baseOf(main),seriesEdge))return;
         power=O.difference(O.one,O.difference(seriesEdge,O.log(main)));
         k++;
     }
-    if(O.compare(power,seriesEdge)>=0 && O.isSuccessor(power))power=O.predecessor(power);
     const digits=O.terms(power);
-    let finish=false;
+    let closes=false,follower;
     for(let i=0;i<digits.length;i++) {
         const t=digits[i],current={};
-        const body=readSeriesExponent(O.log(O.unit(t)),beta,scope,current);
+        if(closes && t.kind==='number') {
+            out.push(O.multiple(B.apply(beta),O.coefficient(t)-1n));
+            closes=false;
+            continue;
+        }
+        const value=O.unit(t),inner=O.baseOf(value);
+        const exponent=upper && principal(inner,secondBeta) ?
+            O.add(inner.argument,O.difference(inner,O.log(value))) : O.log(value);
+        const body=readSeriesExponent(exponent,beta,scope,current);
         if(!body)return;
-        out.push(O.multiple(B.apply(beta,body),O.coefficient(t)));
+        const digit=B.apply(beta,body);
+        if(!O.isZero(body))closes=point(leafOf(digit),beta);
+        out.push(O.multiple(digit,O.coefficient(t)));
+        if(current.continuation && i+1===digits.length) {
+            const next=collapse(beta,current.continuation);
+            follower=readBeta(next,next,scope);
+            if(!follower)return;
+        }
         if(current.target && i+1===digits.length) {
             if(current.target===beta)finish=true;
             else if(link)link.target=current.target;
             else return;
         }
     }
-    if(terms.length>k) {
+    const repeated=upper ? 0n : O.coefficient(terms[0])-1n;
+    const nextSeries=terms[k] && O.same(O.baseOf(O.unit(terms[k])),seriesEdge);
+    if(O.compare(main,seriesFixed)>=0 && (upperTail || repeated || nextSeries)) {
+        const rest=terms.slice(k);
+        if(upperTail)rest[0]=upperTail;
+        if(repeated)rest.unshift(main);
+        const layer=seriesLayer(main,scope),next=collapse(beta,O.join(rest));
+        const child=readBeta(next,next,layer,link);
+        if(!child || repeated>1n && terms.length>k)return;
+        const branch=O.multiple(B.apply(layer.owner,child),repeated || 1n);
+        if(reopen) {
+            const opened=restoreSeries(out.pop(),child);
+            if(!opened)return;
+            out.push(opened);
+        } else if(closes) {
+            const digit=out.pop();
+            if(!digit || !point(O.unit(digit),beta))return;
+            const path=B.spine(O.unit(digit)),tip=path.at(-1);
+            if(path.length<2 || !at(tip.point,beta))return;
+            const body=B.enclose(path,B.sum([tip.before,branch]),0,path.length-2);
+            out.push(O.multiple(O.unit(digit),O.coefficient(digit)-1n),body);
+        } else out.push(branch);
+        finish=false;
+    } else if(reopen) {
+        if(terms.length!==k)return;
+        const opened=restoreSeries(out.pop());
+        if(!opened)return;
+        out.push(opened);
+    } else if(terms.length>k) {
         const inner=readSeriesExponent(O.join(terms.slice(k)),beta,scope,undefined,true);
         if(!inner)return;
         out.push(inner);
         finish=false;
     }
+    if(!scope && movable(base)) {
+        const part=readIndexedBranch(x,base,link);
+        if(part)return B.apply(beta,B.sum([...out,part]));
+    }
     const extra=readSeriesExponent(O.difference(base,O.log(x)),base,scope,link);
     if(!extra)return;
-    if(finish && O.isZero(extra))out.push(O.one);
-    return B.apply(beta,B.sum([...out,extra]));
+    if(finish && extra.kind==='number')out.push(O.one);
+    const entry=B.apply(beta,B.sum([...out,extra]));
+    return follower ? B.sum([entry,follower]) : entry;
 }
 
 function readHead(x,scope,link) {
-    let base=O.baseOf(x);
+    const base=O.baseOf(x);
+    if(x.kind==='projection' && movable(x.subscript) && O.isSuccessor(x.subscript.index)) {
+        const folded=O.project(x.subscript,x.argument);
+        if(!O.same(folded,x))return readHead(folded,scope,link);
+    }
+    if(x.kind==='projection' && x.subscript.kind==='point' && x.subscript.level===1 &&
+        O.same(O.unit(x.argument),x.subscript)) {
+        const field=O.origin(x.subscript),origin=firstIndex(field);
+        if(movable(field)) {
+            const prefix=readBeta(field,origin,scope);
+            if(!prefix)return;
+            const path=B.spine(prefix),inner=path.findIndex(p=>at(p.point,P.second));
+            const marker=scope || inner>0 ? nested.slot : P.self;
+            const tail=B.apply(marker,O.multiple(B.apply(B.after(marker,1)),O.coefficient(x.argument)));
+            if(inner<0)return B.apply(beta,B.sum([prefix.argument,tail]));
+            if(path[inner+1] && at(path[inner+1].point,beta)) {
+                const part=B.enclose(path,O.zero,inner+2);
+                return B.enclose(path,B.sum([part,tail]),0,inner+1);
+            }
+        }
+        if(!scope && movable(origin) && field.kind==='point' && field.level===1 && O.compare(field,origin)>0) {
+            const prefix=readBeta(origin,origin),factor=readIndexFactor(field,origin);
+            if(prefix && factor) {
+                const slots=O.multiple(B.apply(nested.slot),O.coefficient(x.argument));
+                return B.apply(beta,B.sum([prefix.argument,B.apply(P.second,B.sum([factor.argument,slots]))]));
+            }
+        }
+    }
     if(O.compare(base,initial)<0) {
         if(scope===nested)return readFactor(x,P.second,scope);
         if(O.compare(base,P.edge)>0)return readHigherPoint(x,scope);
@@ -839,13 +1523,23 @@ function readHead(x,scope,link) {
         if(y && (point(y,P.self) || point(y,P.second)))return y;
         return;
     }
-    if(base.kind==='point' && base.level===1 && base.index.kind==='sum')base=base.index.terms[0];
-    if(base.kind==='point' && base.level===2 &&
-       (base.index.kind==='sum' || base.index.kind==='multiple'))base=O.point(2,O.unit(O.terms(base.index)[0]));
-    return readBeta(x,base,scope,link);
+    return readBeta(x,firstIndex(base),scope,link);
 }
 
 const endsAtAlpha=x=>B.name(leafOf(x)).level===O.alpha.level;
+
+function cutAtSecond(x) {
+    if(movable(x) && O.compare(x.index,P.second)>=0 && O.compare(x.index,initial)<0)
+        return O.point(2,P.second);
+    if(x.kind!=='power')return;
+    const terms=O.terms(O.log(x));
+    for(let i=0;i<terms.length;i++) {
+        const term=terms[i];
+        if(O.compare(term,P.second)<0)break;
+        const inner=O.compare(term,initial)<0 ? P.second : cutAtSecond(O.unit(term));
+        if(inner)return O.omegaPower(O.add(...terms.slice(0,i),inner));
+    }
+}
 
 // Re-entering α₂ under β binds the two points opened by α. When
 // the argument reaches the next α point it replaces the earlier
@@ -867,11 +1561,9 @@ function readBound(head,read) {
         if(n>k)outer=O.join(terms.slice(0,k));
         for(let i=0;i<k;i++) {
             const t=O.unit(terms[i]),base=O.baseOf(t);
-            if(!seriesArgument(base))continue;
-            const shift=O.terms(O.difference(base,O.log(t)));
-            const j=shift.findIndex(a=>O.compare(a,P.second)>=0 && O.compare(a,initial)<0);
-            if(j<0)continue;
-            const cut=O.times(base,O.omegaPower(O.add(...shift.slice(0,j),P.second)));
+            if(!seriesArgument(firstIndex(base)))continue;
+            const cut=cutAtSecond(t);
+            if(!cut)continue;
             if(i+1<n || O.coefficient(terms[i])>1n || !O.same(t,cut))
                 outer=O.join([...terms.slice(0,i),cut]);
             break;
@@ -923,15 +1615,125 @@ function readUpper(head) {
     return B.sum([first,next,suffix]);
 }
 
+function readIndexPrefix(head,read) {
+    const parts=O.terms(head),first=parts[0] && O.unit(parts[0]);
+    if(!first || O.compare(first,initial)<0)return;
+    const origin=firstIndex(first);
+    if(!movable(origin))return;
+    const bound=nextIndex(origin);
+    if(O.compare(first,bound)<=0)return;
+    let k=0;
+    while(k<parts.length && O.compare(parts[k],bound)>=0)k++;
+    const main=O.join(parts.slice(0,k));
+    const link={};
+    const prefix=readBeta(main,origin,undefined,link);
+    if(!prefix)return;
+    const out=[prefix];
+    if(k<parts.length) {
+        const term=O.unit(parts[k]),b=O.baseOf(term);
+        if(principal(b,bound)) {
+            const value=O.add(b.argument,O.difference(b,O.log(term)));
+            if(O.compare(value,main)>0) {
+                const rest=readSeriesExponent(O.difference(main,value),origin,undefined,link);
+                if(!rest || O.coefficient(parts[k])!==1n)return;
+                out[0]=B.apply(beta,B.sum([prefix.argument,rest]));
+            } else {
+                const repeated=readBeta(value,origin);
+                if(!repeated)return;
+                out.push(O.multiple(repeated,O.coefficient(parts[k])));
+            }
+            k++;
+        }
+    }
+    if(link.target) {
+        const follower=readHead(link.target);
+        if(!follower)return;
+        out.push(follower);
+    }
+    if(k<parts.length) {
+        const tail=O.join(parts.slice(k));
+        const extra=O.compare(parts[k],initial)>=0 ? readPlainPrefix(tail,read) : readFactors(tail,P.second);
+        if(!extra)return;
+        out.push(extra);
+    }
+    return B.sum(out);
+}
+
+function indexCut(x,first,repeated,following) {
+    if(movable(x) && movable(x.index)) {
+        const origin=firstIndex(x.index);
+        if(O.compare(x.index,nextIndex(origin))>=0 || repeated || following && O.compare(following,nextIndex(origin))>=0)
+            return {origin,cut:O.point(2,origin)};
+    }
+    if(x.kind!=='power' || !O.same(firstIndex(x),first))return;
+    const shift=O.terms(O.log(x));
+    for(let j=0;j<shift.length;j++) {
+        const factor=O.unit(shift[j]);
+        const inner=indexCut(factor,first,O.coefficient(shift[j])>1n,shift[j+1]);
+        const field=factor.kind!=='projection' ? factor : movable(factor.subscript) ? factor.subscript :
+            O.same(factor.argument,factor.subscript) ? O.origin(factor.subscript) : factor;
+        const origin=inner?.origin ?? firstIndex(field);
+        if(!movable(origin) || O.compare(origin,first)>=0)continue;
+        if(O.same(shift[j],origin) && !repeated && (!following || O.compare(following,nextIndex(origin))<0))continue;
+        return {origin,cut:O.omegaPower(O.add(...shift.slice(0,j),inner?.cut ?? origin))};
+    }
+}
+
+// A smaller β enumeration after a larger one reopens its α point.
+// Below the previous prefix plus this point the projection still binds
+// the argument. At the boundary the old prefix is part of the argument.
+function readIndexReturn(head,read) {
+    const parts=O.terms(head);
+    if(!parts.length)return;
+    const first=firstIndex(O.unit(parts[0]));
+    if(!movable(first) || O.compare(first,initial)<=0)return;
+    for(let i=0;i<parts.length;i++) {
+        const x=O.unit(parts[i]),base=O.baseOf(x);
+        const projected=base.kind==='projection' && movable(base.subscript) && O.isSuccessor(base.subscript.index);
+        const split=indexCut(x,first,O.coefficient(parts[i])>1n,parts[i+1]);
+        const field=projected ? base.subscript : base.kind==='projection' && O.same(base.subscript,base.argument) ?
+            O.origin(base.subscript) : base;
+        const origin=split?.origin ?? firstIndex(field),cut=split?.cut;
+        if(!movable(origin) || !seriesArgument(origin) || !i && !cut)continue;
+        const upper=nextIndex(origin);
+        if(O.compare(first,upper)<=0 || !projected && O.compare(x,upper)<0)continue;
+        const previous=cut ? O.join([...parts.slice(0,i),cut]) : O.join(parts.slice(0,i));
+        let k=i+1,inside;
+        if(projected && O.same(base.subscript,upper)) {
+            if(O.coefficient(parts[i])!==1n)return;
+            inside=O.add(base.argument,O.difference(base,O.log(x)));
+        } else {
+            while(k<parts.length && O.compare(parts[k],upper)>=0)k++;
+            inside=O.join(parts.slice(0,k));
+        }
+        const terms=O.terms(inside);
+        let end=terms.length;
+        while(end && O.compare(terms[end-1],upper)<0)end--;
+        if(!end)return;
+        const link={};
+        const main=readIndexSum(O.join(terms.slice(0,end)),origin,link);
+        const low=readSeriesExponent(O.join(terms.slice(end)),origin,undefined,link);
+        const start=readBeta(origin,origin);
+        if(!main || !low || !start)return;
+        const branch=B.apply(beta,B.sum([start.argument,B.apply(P.second,main),low]));
+        const prefix=readPlainPrefix(previous,read,undefined,branch);
+        if(!prefix)return;
+        const follow=link.target ? readHead(link.target) : O.zero;
+        const suffix=readPlainPrefix(O.join(parts.slice(k)),read);
+        if(!follow || !suffix)return;
+        return B.sum([prefix,branch,follow,suffix]);
+    }
+}
+
 function readPrefix(head,read,scope) {
     if(!scope) {
-        const bound=readUpper(head) ?? readBound(head,read);
+        const bound=readUpper(head) ?? readIndexReturn(head,read) ?? readIndexPrefix(head,read) ?? readBound(head,read);
         if(bound)return bound;
     }
     return readPlainPrefix(head,read,scope);
 }
 
-function readPlainPrefix(head,read,scope) {
+function readPlainPrefix(head,read,scope,following) {
     const out=[];
     let follow;
     for(const term of O.terms(head)) {
@@ -947,13 +1749,22 @@ function readPlainPrefix(head,read,scope) {
         if(!out.length && scope!==nested && !higher(branch))return;
         if(follow && B.compare(branch,follow)<=0)out.push(follow);
         follow=undefined;
-        out.push(O.multiple(branch,O.coefficient(term)));
+        const n=O.coefficient(term);
+        if(n>1n && principal(a,beta) && a.argument.kind==='sum' &&
+           (O.same(O.baseOf(a.argument.terms[1]),seriesEdge) || principal(a.argument.terms[1],secondBeta) &&
+            O.compare(a.argument.terms[1].argument,a.argument.terms[0])<=0)) {
+            const path=B.spine(branch),at=path.findIndex(p=>O.same(p.point,P.second));
+            if(at<0)return;
+            const body=B.enclose(path,O.zero,at+1);
+            if(!point(body,beta))return;
+            out.push(B.enclose(path,O.multiple(body,n),0,at));
+        } else out.push(O.multiple(branch,n));
         if(link.target) {
             follow=readHead(link.target,scope);
             if(!follow || !point(follow,beta))return;
         }
     }
-    if(follow)out.push(follow);
+    if(follow && (!following || B.compare(following,follow)<=0))out.push(follow);
     return B.sum(out);
 }
 
@@ -982,10 +1793,13 @@ function prefixValue(t,scope,final=true,render) {
             continue;
         }
         const link=!scope?.current && i+1<parts.length ? followingPoint(x,O.unit(parts[i+1]),scope) : undefined;
-        let v=headValue(x,scope,open,link);
+        let v=headValue(x,scope,open,link,n===1n ? out : undefined);
         if(!v && render && higher(x))v=alphaBody(render(root(x)));
         if(!v)return;
-        if(!scope && n>1n && aboveSecond(x) && O.compare(v,thirdEdge)>=0) {
+        if(!scope && n>1n && point(x,beta) && movable(firstIndex(v)) &&
+           O.compare(v,nextIndex(firstIndex(v)))>0) {
+            out.push(v,O.multiple(collapse(nextIndex(firstIndex(v)),v),n-1n));
+        } else if(!scope && n>1n && aboveSecond(x) && O.compare(v,thirdEdge)>=0) {
             out.push(v,O.multiple(collapse(third,v),n-1n));
         } else if(n>1n && (open || point(x,beta))) {
             const earlier=headValue(x,scope,false,scope?.current ? undefined : followingPoint(x,x,scope));
@@ -1058,7 +1872,10 @@ function writeReopened(term) {
         while(j+i+1<path.length && at(path[j+i].point,B.after(path[j+source].point,1)) &&
               path[j+i+1].point.level===2)j+=i;
         const copies=O.multiple(collapse(P.second,head),BigInt(j/i-1));
-        const entry=O.add(head,copies),next=B.after(path[j+source].point,1);
+        const entry=O.add(head,copies);
+        // A partial last copy may stop before its binding point.
+        const next=path[j+source] ? B.after(path[j+source].point,1) :
+            B.spine(iterate(limit,O.natural(j/i+1),'alter')).at(-1).point;
         const slots=O.terms(B.enclose(path,O.zero,j+1));
         let value=O.zero;
         for(let k=slots.length-1;k>=0;k--) {
@@ -1108,16 +1925,31 @@ function readReopened(prefix,head,tail,read) {
 // α calls are powers of that value. A leaf at α contributes one ω
 // factor, including the very first leaf of a run.
 function digitPower(digits,closes) {
-    const e=scalar(powers(digits));
+    const e=O.add(...O.terms(digits).map(t=>{
+        const x=O.unit(t);
+        if(point(x,O.alpha) && point(x.argument,beta)) {
+            const value=betaValue(x.argument,undefined,true);
+            if(value)return O.multiple(collapse(P.second,value),O.coefficient(t));
+        }
+        return scalar(powers(t));
+    }));
     return O.add(closes ? O.one : O.zero,closesDigit(digits) ? O.successor(e) : e);
 }
 
 function readDigits(e,closes,readPowers) {
     if(closes && O.isZero(e))return;
     const power=closes ? O.difference(O.one,e) : e;
-    const digits=fromPowers(readPowers(power));
+    const decode=value=>B.sum(O.terms(value).map(t=>{
+        const x=O.unit(t);
+        if(principal(x,P.second) && O.compare(x.argument,initial)>=0) {
+            const head=readHead(x.argument);
+            if(head && point(head,beta))return O.multiple(B.apply(O.alpha,head),O.coefficient(t));
+        }
+        return fromPowers(readPowers(t));
+    }));
+    const digits=decode(power);
     if(!closesDigit(digits))return digits;
-    if(O.isSuccessor(power))return fromPowers(readPowers(O.predecessor(power)));
+    if(O.isSuccessor(power))return decode(O.predecessor(power));
 }
 
 const firstFixed=O.times(P.edge,P.second);
@@ -1236,12 +2068,7 @@ export function writeReturn(term,render) {
     let j=i;
     while(j<xs.length && point(O.unit(xs[j]),O.alpha))j++;
     let value=O.zero;
-    const n=i===j && xs[i] && repeated(xs[i],true);
-    if(n && !O.isOmega(n) && i+1===xs.length) {
-        const unit=collapse(P.second,head);
-        value=O.multiple(closes ? O.times(unit,O.omega) : unit,BigInt(n.value)-1n);
-        j++;
-    } else if(i<j || closes) {
+    if(i<j || closes) {
         const digits=O.join(xs.slice(i,j));
         const exponent=digitPower(digits,closes);
         const tail=O.terms(exponent).at(-1);
@@ -1249,8 +2076,35 @@ export function writeReturn(term,render) {
         const high=O.isZero(finite) ? exponent : O.join(O.terms(exponent).slice(0,-1));
         value=O.times(collapse(P.second,O.add(head,high)),O.omegaPower(finite));
     }
+    const n=j+1===xs.length && repeated(xs[j],true);
+    if(n && !O.isOmega(n)) {
+        // The first copy is already present when the prefix ends in α.
+        value=O.isZero(value) ? O.multiple(collapse(P.second,head),BigInt(n.value)-1n) :
+            O.multiple(value,BigInt(n.value));
+        j++;
+    }
     const rest=scalar(parameters(O.join(xs.slice(j))));
     return collapse(O.Omega,collapse(O.alpha,O.add(head,value,rest)));
+}
+
+// Only the final occurrence is available for this fold. An earlier
+// occurrence, or a factor with another multiplier on its right, keeps
+// its own subscript.
+function sameEndpoint(head,value) {
+    if(O.same(head,value))return true;
+    const left=[];
+    let parts=O.terms(value);
+    while(parts.at(-1)?.kind==='power') {
+        left.push(O.join(parts.slice(0,-1)));
+        parts=O.terms(parts.at(-1).exponent);
+    }
+    const last=parts.at(-1);
+    if(!left.length || last?.kind!=='projection' || !O.same(last.subscript,last.argument))return false;
+    const bound=last.subscript;
+    if(bound.kind!=='point' || bound.level!==1 || !movable(B.anchor(bound) ?? O.zero))return false;
+    let folded=O.add(O.join(parts.slice(0,-1)),bound);
+    while(left.length)folded=O.add(left.pop(),O.omegaPower(folded));
+    return O.same(head,folded);
 }
 
 export function readReturn(x,read,readPowers,readRest) {
@@ -1276,25 +2130,27 @@ export function readReturn(x,read,readPowers,readRest) {
     // projection. Only a new α call contributes the closing successor.
     if(!returned && endsAtAlpha(last(prefix)) && readHead(O.unit(a[i-1]))) {
         const path=B.spine(prefix),leaf=path.at(-1);
-        if(at(leaf.point,P.second)) {
-            const start=B.enclose(path,B.sum([leaf.before,B.apply(P.self,B.apply(nextSelf))]),0,path.length-2);
+        if(leaf.point.level===2 && leaf.point.index.kind==='number' && !O.isOne(leaf.point.index)) {
+            const owner=O.point(2,O.predecessor(leaf.point.index));
+            const marker=B.after(owner,1);
+            const end=B.apply(marker,B.apply(B.after(marker,1)));
+            const start=B.enclose(path,B.sum([leaf.before,end]),0,path.length-2);
             const value=prefixValue(start);
-            if(value && O.same(head,value))prefix=start;
+            if(value && sameEndpoint(head,value))prefix=start;
         }
     }
     const closes=endsAtAlpha(last(prefix));
     let digits=O.zero;
     if(returned) {
         const e=O.add(O.difference(start,base.argument),O.difference(base,O.log(t)));
-        const power=closes ? O.difference(O.one,e) : e;
-        if(O.isZero(power) && (!closes || O.coefficient(a[i])>1n)) {
-            if(i+1!==a.length)return;
-            const limit=root(B.sum([prefix,B.apply(O.alpha)]));
-            return parameters(iterate(limit,O.natural(O.coefficient(a[i])+1n)));
-        }
-        if(O.coefficient(a[i])!==1n)return;
-        digits=readDigits(e,closes,readPowers);
+        const empty=!closes && O.isZero(e);
+        if(!empty)digits=readDigits(e,closes,readPowers);
         if(!digits)return;
+        if(empty || O.coefficient(a[i])>1n) {
+            if(i+1!==a.length)return;
+            const limit=root(B.sum([prefix,digits,B.apply(O.alpha)]));
+            return parameters(iterate(limit,O.natural(O.coefficient(a[i])+BigInt(empty))));
+        }
         i++;
     } else if(closes)return;
     const outer=readRest(O.join(a.slice(i)));

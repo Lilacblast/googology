@@ -149,7 +149,7 @@ function enter(scope,s) {
 
 // Rebuild the summands to the left of a hole. An outer reference, or
 // a new binding of the same point, stops the substitution on that branch.
-function rebind(x,scope) {
+export function rebind(x,scope) {
     if(isZero(x))return x;
     const jobs=[{scope,rest:terms(x),at:0,out:[]}];
     for(;;){

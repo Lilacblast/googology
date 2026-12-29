@@ -229,9 +229,9 @@ function parts(x,separate) {
         case 'indexed': {
             const {name}=x;
             if (name==='OFP') return fixedPoint(x.index);
-            if (name==='αfp' && isOne(x.index)) {
-                const b=point(3,one);
-                return projectionParts(b,times(boundary(b,2),b));
+            if (name==='αfp') {
+                const b=point(3,one),arg=times(times(boundary(b,2),b),x.index);
+                if (isOne(x.index) || same(project(b,arg),x)) return projectionParts(b,arg);
             }
             if (isOne(x.index) && ['I','M','IFP','MFP','αfp'].includes(name)) return [name];
             return [name,'_{',x.index,'}'];

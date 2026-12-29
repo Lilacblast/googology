@@ -17,7 +17,7 @@ try {
                  'Visibility', 'Correspondence', 'Substitution', 'Template', 'Copies', 'Selection',
                  'Expansion', 'Cut', 'Iteration', 'Commutation', 'InitialSegments', 'SurfaceOrder',
                  'Displayed', 'Converter', 'OutputOrder', 'Siblings')
-    $checks = @('Calibration', 'Reachable', 'CheckOutput')
+    $checks = @('Calibration', 'Reachable', 'Tower', 'CheckOutput')
     if ($Ordinal) {
         & (Join-Path $PSScriptRoot 'CheckBMS.ps1') -OutputRoot $cache -Lean $Lean
         $modules += @('BoardColumns', 'BoardAncestors', 'BoardCopy', 'BoardSteps', 'BoardDomain', 'Recognition')

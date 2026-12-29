@@ -1,4 +1,4 @@
-// BMS 与投影互译 v4.1.0
+// BMS 与投影互译 v4.2.0
 var BMSProjection = (() => {
   var __defProp = Object.defineProperty;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -764,9 +764,9 @@ var BMSProjection = (() => {
         if (!isSecondBoundary(prev, a.subscript)) return a;
       }
       rest2 = normalRank(t);
-      const relative2 = compare(comparisonArgument(u), secondBoundary(next2));
-      if (relative2 === 0 && u === a.argument) position2 = 1;
-      if (relative2 > 0 || relative2 === 0 && u !== a.argument) {
+      const relative3 = compare(comparisonArgument(u), secondBoundary(next2));
+      if (relative3 === 0 && u === a.argument) position2 = 1;
+      if (relative3 > 0 || relative3 === 0 && u !== a.argument) {
         position2 = 2;
         return a.subscript;
       }
@@ -1527,9 +1527,9 @@ var BMSProjection = (() => {
       case "indexed": {
         const { name: name2 } = x;
         if (name2 === "OFP") return fixedPoint(x.index);
-        if (name2 === "αfp" && isOne(x.index)) {
-          const b = point(3, one);
-          return projectionParts(b, times(boundary2(b, 2), b));
+        if (name2 === "αfp") {
+          const b = point(3, one), arg = times(times(boundary2(b, 2), b), x.index);
+          if (isOne(x.index) || same(project(b, arg), x)) return projectionParts(b, arg);
         }
         if (isOne(x.index) && ["I", "M", "IFP", "MFP", "αfp"].includes(name2)) return [name2];
         return [name2, "_{", x.index, "}"];
@@ -2695,9 +2695,9 @@ var BMSProjection = (() => {
         label = close(label);
       const change = !label.series && label.point.level > 1 && opens && !first4.marker;
       x.label = label;
-      const relative2 = context.relative && opens && same(label.point, alpha) && same(first4.point, secondAlpha);
-      x.context = relative2 ? nextAlpha(label) : change ? virtual(label) : label;
-      if (relative2) context.changed = true;
+      const relative3 = context.relative && opens && same(label.point, alpha) && same(first4.point, secondAlpha);
+      x.context = relative3 ? nextAlpha(label) : change ? virtual(label) : label;
+      if (relative3) context.changed = true;
       if (context.raised && change && x.end === nodes.length && same(point3, alpha) && !parent.label.closed && same(parent.point, alpha) && parent.kids[0] !== x)
         x.returning = context;
       if (context.expose && change && x.end === nodes.length && same(point3, alpha))
@@ -2918,12 +2918,12 @@ var BMSProjection = (() => {
   function inverse(value, context = {}) {
     const root2 = scope(context), out = [], work = [{ body: value, depth: -1 }];
     while (work.length) {
-      let { label, body: body2, depth, count, role, inside, relative: relative2, outer } = work.pop();
+      let { label, body: body2, depth, count, role, inside, relative: relative3, outer } = work.pop();
       if (label && !inside) {
         out.push({ depth, point: actual(label), copies: count });
       }
       if (isZero(body2)) continue;
-      if (relative2) {
+      if (relative3) {
         const tail2 = terms(outer);
         for (let i = tail2.length - 1; i >= 0; i--) {
           const u = unit(tail2[i]), slot = select(root2, label, u);
@@ -3313,13 +3313,13 @@ var BMSProjection = (() => {
   var point2 = (t, s) => t.kind === "projected" && !comparePoints(t.subscript, s);
   function replaceIndex(x, replacement, read, closing = false) {
     const trail = [];
-    let v = x;
+    let v = x, inPower = false;
     while (true) {
       if (closing && read && same(unit(v), alpha)) {
         replacement = add(multiple(alpha, coefficient(v) - 1n), replacement);
         break;
       }
-      if (closing && principal2(baseOf(v), second2)) return;
+      if (closing && !inPower && principal2(baseOf(v), second2)) return;
       if (v.kind === "sum") {
         trail.push(v);
         v = v.terms.at(-1);
@@ -3327,14 +3327,15 @@ var BMSProjection = (() => {
         trail.push(v);
         v = unit(v);
       } else if (v.kind === "power") {
+        inPower = true;
         trail.push(v);
         v = v.exponent;
       } else if (v.kind === "projection") {
         trail.push(v);
         v = v.argument;
-      } else if (v.kind === "point" && v.level === 1 || v.kind === "indexed") {
+      } else if (v.kind === "point" && (v.level === 1 || closing && v.level === 2) || v.kind === "indexed") {
         if (read ? !closing && compare(v, Omega) > 0 && compare(v, D2) < 0 : same(v, Omega)) break;
-        if (v.kind === "indexed") return;
+        if (v.kind === "indexed" && !closing) return;
         trail.push(v);
         v = v.index;
       } else return;
@@ -3344,9 +3345,11 @@ var BMSProjection = (() => {
     while (trail.length) {
       const a = trail.pop();
       if (a.kind === "point") v = point(a.level, v);
+      else if (a.kind === "indexed") v = indexed(a.name, v);
+      else if (a.kind === "multiple" && closing && !read) v = times(v, natural(coefficient(a)));
       else if (a.kind === "multiple") v = add(multiple(unit(a), coefficient(a) - 1n), v);
       else if (a.kind === "power") v = omegaPower(v);
-      else if (a.kind === "projection") v = project(a.subscript, v);
+      else if (a.kind === "projection") v = closing ? scopedProject(a.subscript, v) : project(a.subscript, v);
       else v = add(...a.terms.slice(0, -1), v);
     }
     return { value: v, original };
@@ -3760,62 +3763,284 @@ var BMSProjection = (() => {
   }
   var seriesEdge = boundary2(beta2, 2);
   var seriesLow = boundary2(beta2, 1);
+  var seriesSelf = after(seriesLow, 1);
+  var seriesFixed = times(seriesEdge, beta2);
   var insideBeta = (x) => point2(x, beta2) && !isZero(x.argument);
+  var startsHigherBeta = (x) => insideBeta(x) && comparePoints(name(unit(exposed(x)[0])), beta2) > 0;
   var leafOf = (t) => {
     while (!isZero(body(t))) t = last(body(t));
     return t;
   };
   var secondBeta = after(beta2, 3);
+  var gamma = after(beta2, 4);
+  var betaLimit = point(3, omega);
   function seriesWeight(s) {
     const owner = s.level === 1 ? anchor(s) : s;
     const above = owner && anchor(owner);
     if (s.level === 3 && s.index.kind === "number" && !isOne(s.index)) return boundary2(s, 2);
-    if (above?.level !== 3 || above.index.kind !== "number" || !at2(s, after(above, s.level))) return;
-    const next2 = after(above, 3);
-    return s.level === 1 ? next2 : boundary2(next2, 1);
+    if (above?.level === 3 && above.index.kind === "number") return stepWeight(s, above, after(above, 3));
   }
   function seriesSource(b) {
     if (b.kind !== "point") return;
     const bound = b.level === 3 ? b : anchor(b);
-    if (bound?.level !== 3 || bound.index.kind !== "number" || isOne(bound.index)) return;
+    if (bound?.level !== 3) return;
+    if (compare(bound, betaLimit) >= 0) {
+      const exponent2 = log(bound.index);
+      if (exponent2.kind !== "number" || isZero(exponent2) || !same(unit(bound.index), omegaPower(exponent2))) return;
+      const body2 = multiple(apply(gamma), coefficient(exponent2) - 1n);
+      if (b !== bound && !same(b, boundary2(bound, b.level))) return;
+      const count = coefficient(bound.index) - 1n;
+      const tail2 = count ? apply(secondBeta, multiple(apply(gamma, body2), count)) : b === bound ? zero : apply(after(beta2, b.level + 1));
+      if (count && b !== bound) return;
+      return { owner: beta2, s: gamma, prefix: sum([body2, tail2]) };
+    }
+    if (bound.index.kind !== "number" || isOne(bound.index)) return;
     const owner = point(3, predecessor(bound.index));
     const s = after(owner, b.level === 3 ? 1 : b.level + 1);
     if (same(b, seriesWeight(s))) return { owner, s };
   }
   function seriesHead(parts2) {
-    let owner = beta2;
-    while (parts2.length === 1 && point2(parts2[0], after(owner, 3)) && !isZero(parts2[0].argument)) {
-      const next2 = exposed(parts2[0]);
-      if (comparePoints(name(unit(next2[0])), parts2[0].subscript) <= 0) break;
-      owner = parts2[0].subscript;
+    let owner = beta2, copies = 1n;
+    while (parts2.length === 1) {
+      const step = unit(parts2[0]);
+      if (!point2(step, after(owner, 3)) || isZero(step.argument)) break;
+      const next2 = exposed(step);
+      if (comparePoints(name(unit(next2[0])), step.subscript) <= 0) break;
+      if (copies === 1n) copies = coefficient(parts2[0]);
+      owner = step.subscript;
       parts2 = next2;
     }
-    return parts2;
+    return { upper: parts2, owner, copies };
   }
   var thirdEdge = boundary2(third, 1);
-  function upperEdge(b) {
+  function upperEdge(b, shifted2 = false) {
     if (b.kind !== "point" || b.level !== 1) return false;
     const host = anchor(b);
-    return host?.level === 2 && host.index.kind === "number" && compare(host, third) >= 0 && same(b, boundary2(host, 1));
+    return host?.level === 2 && (host.index.kind === "number" || shifted2 && isSuccessor(host.index)) && compare(host, third) >= 0 && same(b, boundary2(host, 1));
   }
   function scopedProject(s, a) {
     if (s.kind !== "point") return project(s, a);
+    if (same(s, alpha) && principal2(a, beta2)) {
+      const end = unit(terms(a.argument).at(-1) ?? zero);
+      if (end.kind === "power" && compare(baseOf(end), secondBeta) >= 0 && same(unit(terms(end.exponent).at(-1)), seriesEdge)) return collapse2(s, a);
+    }
     if (same(s, alpha) && a.kind === "projection" && same(a.subscript, a.argument)) {
       const folded = foldedPower(a.subscript);
       if (folded) return project(s, project(second2, folded));
     }
-    if (s.level === 2) {
-      if (!((same(s, alpha) || same(s, second2)) && upperEdge(baseOf(unit(terms(a)[0] ?? zero))) || same(s, third) && compare(a, third) >= 0)) return project(s, a);
-    } else if (s.level !== 3 || !(same(s, beta2) || same(s, secondBeta)) || compare(a, secondBeta) < 0) return project(s, a);
+    if (s.level === 4) {
+      if (!(same(s, gamma) || same(s, nextGamma)) || compare(a, nextGamma) < 0) return project(s, a);
+    } else if (s.level === 2) {
+      if (!((same(s, alpha) || same(s, second2)) && upperEdge(baseOf(unit(terms(a)[0] ?? zero)), true) || (same(s, third) || movable(s) && isSuccessor(s.index)) && compare(a, s) >= 0)) return project(s, a);
+    } else if (s.level !== 3 || !(same(s, beta2) || same(s, secondBeta))) return project(s, a);
+    else if (compare(a, secondBeta) < 0) {
+      if (!same(s, beta2) || a.kind !== "sum" || compare(a.terms[0], seriesFixed) < 0) return project(s, a);
+      const tail2 = baseOf(unit(a.terms[1]));
+      if (!same(tail2, beta2) && !same(tail2, seriesEdge) && !(same(tail2, seriesLow) && a.terms.length > 2)) return project(s, a);
+    }
     const parts2 = terms(a);
     let i = parts2.length;
     while (i && compare(parts2[i - 1], s) < 0) i--;
     return times(collapse2(s, join(parts2.slice(0, i))), omegaPower(join(parts2.slice(i))));
   }
-  function seriesExponent(parts2, origin2, scope2, final, link) {
+  var movable = (a) => a.kind === "point" && a.level === 2 && compare(a, initial2) >= 0;
+  var relative2 = (a, offset2) => point(2, add(a.index, natural(offset2)));
+  var nextIndex = (a) => relative2(a, 1);
+  function indexWeight(s, origin2, owner = second2) {
+    const host = s.level === 2 ? s : anchor(s);
+    if (host?.level !== 2 || host.index.kind !== "number" || compare(host, owner) < 0) return;
+    const n = BigInt(host.index.value) - BigInt(owner.index.value);
+    if (s.level === 2) return boundary2(relative2(origin2, n), 1);
+    if (at2(s, after(host, 1))) return relative2(origin2, n + 1n);
+  }
+  function indexSum(parts2, origin2, final, link, owner) {
+    const result = [];
+    for (let i = 0; i < parts2.length; i++) {
+      const x = unit(parts2[i]), s = name(x), end = i + 1 === parts2.length;
+      if (comparePoints(s, owner) <= 0) {
+        const low = seriesExponent(parts2.slice(i), origin2, void 0, final, link, true);
+        if (!low) return;
+        result.push(low);
+        break;
+      }
+      const weight2 = indexWeight(s, origin2, owner);
+      if (!weight2) return;
+      const children2 = exposed(x);
+      const e = indexSum(children2, origin2, final && end, end ? link : void 0, owner);
+      if (!e) return;
+      const value = children2.length && comparePoints(name(unit(children2[0])), s) > 0 ? e : times(weight2, omegaPower(e));
+      result.push(multiple(value, coefficient(parts2[i])));
+    }
+    return add(...result);
+  }
+  var atIndex = (origin2, owner = second2) => ({ owner, slot: after(owner, 1), anchor: origin2, upper: nextIndex(origin2) });
+  function offsetPoint(origin2, x) {
+    return point(2, add(origin2.index, x.index));
+  }
+  function nestedIndex(x, origin2) {
+    for (; ; ) {
+      const owner = x.subscript, child2 = x.argument;
+      if (isZero(child2)) return boundary2(origin2, 1);
+      if (point2(child2, after(owner, 1)) && isZero(child2.argument)) return nextIndex(origin2);
+      const next2 = after(owner, 2);
+      if (point2(child2, next2)) {
+        origin2 = nextIndex(origin2);
+        x = child2;
+      } else if (point2(child2, beta2)) {
+        const parts2 = exposed(child2), entry = seriesStart(parts2);
+        if (!entry || !movable(entry.base)) return;
+        origin2 = offsetPoint(origin2, entry.base);
+        if (entry.i === parts2.length) return origin2;
+        if (entry.i + 1 !== parts2.length || !point2(parts2[entry.i], next2)) return;
+        x = parts2[entry.i];
+      } else return;
+    }
+  }
+  function returnAt(previous, value, bound) {
+    if (compare(value, add(...previous, bound)) < 0) return scopedProject(bound, value);
+    previous.length = 0;
+    return value;
+  }
+  function innerIndex(x, owner, origin2, previous, final, link) {
+    if (!previous?.length || !x || !point2(x, owner) || isZero(x.argument) || comparePoints(name(unit(exposed(x)[0])), owner) <= 0) return;
+    const upper2 = nextIndex(origin2);
+    if (compare(firstIndex(previous[0]), upper2) <= 0) return;
+    const value = raisedSum(exposed(x), origin2, final, link, owner);
+    if (value) return returnAt(previous, value, upper2);
+  }
+  function raisedSum(parts2, origin2, final, link, owner = second2) {
+    const scope2 = atIndex(origin2, owner), out = [];
+    let consumed = false;
+    for (let i = 0; i < parts2.length; i++) {
+      const t = parts2[i], x = unit(t), n = coefficient(t) - BigInt(consumed);
+      consumed = false;
+      if (!n) continue;
+      if (!point2(x, beta2)) {
+        const rest2 = i + 1 === parts2.length && n === 1n && innerIndex(x, after(owner, 2), scope2.upper, out, final, link) || indexSum(parts2.slice(i), origin2, final, link, owner);
+        if (!rest2) return;
+        out.push(rest2);
+        break;
+      }
+      const end = i + 1 === parts2.length;
+      const slot = end ? link : point2(leafOf(x), self) ? { value: origin2 } : followingPoint(x, unit(parts2[i + 1]), scope2);
+      const value = betaValue(x, scope2, final && end, slot, n === 1n ? out : void 0);
+      if (!value) return;
+      if (n > 1n && (point2(leafOf(x), scope2.slot) || point2(leafOf(x), self))) {
+        const earlier2 = betaValue(x, scope2, false, point2(leafOf(x), self) ? { value: origin2 } : followingPoint(x, x, scope2));
+        if (!earlier2) return;
+        out.push(multiple(earlier2, n - 1n), value);
+      } else out.push(multiple(value, n));
+      consumed = slot?.used && slot.whole || false;
+    }
+    return add(...out);
+  }
+  function indexFactor(x, origin2, final, link, level) {
+    const parts2 = exposed(x), upper2 = nextIndex(origin2);
+    let k = 0;
+    while (k < parts2.length && comparePoints(name(unit(parts2[k])), second2) > 0) k++;
+    const low = seriesExponent(parts2.slice(k), origin2, void 0, final, link, true);
+    if (!low) return;
+    if (!k) return times(boundary2(origin2, 1), omegaPower(low));
+    const high = raisedSum(parts2.slice(0, k), origin2, final && k === parts2.length, k === parts2.length ? link : void 0);
+    if (!high) return;
+    if (level?.inside) return add(high, low);
+    const boundary3 = boundary2(upper2, 1);
+    if (compare(high, boundary3) >= 0 && compare(high, times(boundary3, upper2)) < 0)
+      return times(project(upper2, high), omegaPower(low));
+    if (same(unit(high), upper2)) {
+      const bound = point(1, add(origin2, natural(2)));
+      return times(collapse2(bound, multiple(bound, coefficient(high))), omegaPower(low));
+    }
+    if (!level) return scopedProject(upper2, add(high, low));
+    level.raised = upper2;
+    if (isZero(low)) return high;
+    return add(high, scopedProject(upper2, add(high, low)));
+  }
+  var nextGamma = after(gamma, 4);
+  var gammaEdge = boundary2(gamma, 3);
+  function stepWeight(s, from, to) {
+    if (s.level > from.level + 1 || !at2(s, after(from, s.level))) return;
+    return s.level === 1 ? to : boundary2(to, s.level - 1);
+  }
+  function stepSource(x, from, to) {
+    if (x.kind !== "point") return;
+    const level = same(x, to) ? 1 : x.level + 1;
+    if (level > from.level + 1) return;
+    const s = after(from, level), weight2 = stepWeight(s, from, to);
+    if (weight2 && same(x, weight2)) return s;
+  }
+  function higherArgument(parts2) {
+    const first4 = parts2[0] && unit(parts2[0]);
+    if (!first4) return;
+    const s = first4.subscript;
+    if (!s || s.level > gamma.level) return;
+    if (point2(first4, gamma)) {
+      const child2 = first4.argument;
+      if (!child2.subscript || !isZero(child2.argument)) return;
+      const factor3 = stepWeight(child2.subscript, beta2, gamma);
+      if (!factor3) return;
+      const end = parts2[1];
+      if (child2.subscript.level === 1 ? parts2.length !== 2 || !isOne(end) : parts2.length !== 1) return;
+      const exponent2 = add(
+        multiple(factor3, coefficient(parts2[0])),
+        child2.subscript.level === 4 ? one : zero
+      );
+      return times(gammaEdge, omegaPower(exponent2));
+    }
+    const factor2 = stepWeight(s, gamma, nextGamma);
+    if (!factor2 || parts2.length !== 1 || first4.argument.kind !== "number") return;
+    if (s.level === 4 && isZero(first4.argument))
+      return add(factor2, times(collapse2(nextGamma, factor2), omega));
+    return multiple(times(factor2, omegaPower(first4.argument)), coefficient(parts2[0]));
+  }
+  function readHigherArgument(a) {
+    const parts2 = terms(a), first4 = parts2[0];
+    if (!first4) return;
+    const base2 = baseOf(unit(first4));
+    if (same(base2, gammaEdge)) {
+      if (parts2.length !== 1 || coefficient(first4) !== 1n) return;
+      const power3 = terms(difference(base2, log(first4)));
+      const s2 = power3[0] && stepSource(unit(power3[0]), beta2, gamma);
+      if (!s2 || (s2.level === 4 ? power3.length !== 2 || !isOne(power3[1]) : power3.length !== 1)) return;
+      const more = multiple(apply(gamma, apply(s2)), coefficient(power3[0]));
+      return s2.level === 1 ? sum([more, one]) : more;
+    }
+    const s = stepSource(base2, gamma, nextGamma);
+    if (!s) return;
+    if (parts2.length === 2 && s.level === 4 && same(a, add(base2, times(collapse2(nextGamma, base2), omega))))
+      return apply(s);
+    const shift = difference(base2, log(first4));
+    if (parts2.length === 1 && shift.kind === "number") return multiple(apply(s, shift), coefficient(first4));
+  }
+  function limitSeries(x, closed2 = false) {
+    const parts2 = exposed(x), first4 = parts2[0] && unit(parts2[0]);
+    const repeat = first4 && point2(first4, gamma) && isZero(first4.argument);
+    const index2 = repeat ? omegaPower(natural(coefficient(parts2[0]) + 1n)) : omega;
+    const base2 = point(3, index2), rest2 = repeat ? parts2.slice(1) : parts2;
+    if (!rest2.length) return base2;
+    if (!repeat) {
+      const argument = higherArgument(parts2);
+      if (argument) return collapse2(gamma, argument);
+    }
+    if (rest2.length !== 1) return;
+    const child2 = unit(rest2[0]), n = coefficient(rest2[0]);
+    if (point2(child2, after(beta2, 1)) && isZero(child2.argument))
+      return times(power(base2, natural(n)), closed2 ? base2 : secondBeta);
+    if (n !== 1n) return;
+    if (point2(child2, after(beta2, 2)) && isZero(child2.argument)) return boundary2(base2, 1);
+    if (point2(child2, secondBeta)) {
+      if (isZero(child2.argument)) return boundary2(base2, 2);
+      const next2 = unit(child2.argument);
+      if (point2(next2, gamma)) {
+        const value = limitSeries(next2);
+        if (value?.level === 3) return point(3, add(index2, multiple(value.index, coefficient(child2.argument))));
+      }
+    }
+  }
+  function seriesExponent(parts2, origin2, scope2, final, link, inPower = false) {
     const out = [];
-    const inner = scope2 === nested && origin2 !== beta2;
-    const marker = inner ? nested.slot : self;
+    const inner = scope2?.slot;
+    const marker = inner ? scope2.slot : self;
     for (let i = 0; i < parts2.length; i++) {
       const term = parts2[i], x = unit(term), n = coefficient(term);
       const end = i + 1 === parts2.length;
@@ -3827,24 +4052,47 @@ var BMSProjection = (() => {
           else if (link) {
             link.used = true;
             value = link.value;
-          } else value = inner ? third : second2;
+          } else value = inner ? scope2.upper ?? third : second2;
           out.push(value);
           continue;
         }
         if (point2(unit(x.argument), after(marker, 1)) && isZero(unit(x.argument).argument)) {
-          value = origin2 === beta2 ? multiple(beta2, coefficient(x.argument)) : boundary2(origin2, 1);
+          const bound = boundary2(origin2, 1);
+          const count = coefficient(x.argument);
+          value = origin2 === beta2 ? inPower ? collapse2(seriesLow, multiple(seriesLow, count)) : multiple(beta2, count) : (inPower || i > 0 || count > 1n) && movable(origin2) ? collapse2(bound, multiple(bound, count)) : bound;
         } else {
           const e = seriesExponent(exposed(x), origin2, scope2, final && end, end ? link : void 0);
           if (e) value = times(origin2, omegaPower(e));
         }
+      } else if (origin2 === beta2 && point2(x, gamma)) {
+        const closed2 = n === 1n && point2(unit(x.argument), after(beta2, 1)) && isZero(unit(x.argument).argument) && i + 1 < parts2.length && point2(parts2[i + 1], gamma) && isZero(parts2[i + 1].argument);
+        value = limitSeries(x, closed2);
+        if (closed2) i++;
       } else if (origin2 === beta2 && comparePoints(name(x), beta2) >= 0) {
         const base2 = point2(x, beta2) ? seriesEdge : seriesWeight(x.subscript);
         if (!base2) return;
-        const e = seriesExponent(exposed(x), origin2, scope2, final && end, end ? link : void 0);
-        if (e) value = times(base2, omegaPower(e));
+        const e = seriesExponent(exposed(x), origin2, scope2, final && end, end ? link : { value: beta2 }, true);
+        if (e) value = startsHigherBeta(x) ? scopedProject(secondBeta, e) : times(base2, omegaPower(e));
+      } else if (origin2 === beta2 && point2(x, second2) && point2(x.argument, nested.slot) && isZero(x.argument.argument)) {
+        value = inPower ? collapse2(seriesSelf, seriesSelf) : add(seriesLow, beta2);
+      } else if (!scope2 && point2(x, second2) && movable(origin2)) {
+        value = indexFactor(x, origin2, final && end, end ? link : void 0) ?? raisedFactor(x, origin2);
+      } else if (inner && scope2.anchor && aboveSecond(x)) {
+        value = indexFactor(x, scope2.anchor, final && end, end ? link : void 0);
+      } else if (inner && scope2.anchor && point2(x, after(scope2.owner, 2))) {
+        if (!isZero(x.argument) && comparePoints(name(unit(exposed(x)[0])), x.subscript) <= 0) {
+          const power3 = seriesExponent(exposed(x), origin2, scope2, final && end, end ? link : void 0, true);
+          if (power3) value = times(boundary2(origin2, 1), omegaPower(power3));
+        } else value = nestedIndex(x, origin2);
       } else if (inner && point2(x, third) && isZero(x.argument)) {
         value = boundary2(origin2, 1);
-      } else value = factorValue(x, inner ? second2 : origin2, scope2, final && end);
+      } else if (inner && scope2.anchor && point2(x, self) && point2(x.argument, nextSelf2) && isZero(x.argument.argument)) {
+        const bound = boundary2(scope2.anchor, 1);
+        value = collapse2(bound, bound);
+      } else if (inner && (scope2.anchor || scope2.head) && point2(x, self) && end && link && isZero(x.argument)) {
+        value = link.value;
+        link.used = true;
+      } else value = factorValue(x, inner ? scope2.anchor ?? second2 : origin2, scope2, final && end);
       if (!value) return;
       if (final && end && n > 1n && point2(x, scope2?.next ?? lower) && isZero(x.argument))
         out.push(multiple(alpha, n - 1n), value);
@@ -3852,49 +4100,134 @@ var BMSProjection = (() => {
     }
     return add(...out);
   }
-  function seriesDigits(parts2, scope2, final, link) {
+  var seriesOwner = (scope2) => scope2?.head ? after(scope2.owner, 2) : second2;
+  function seriesLayer(head, scope2) {
+    const owner = seriesOwner(scope2);
+    return { owner, slot: after(owner, 1), upper: scopedProject(beta2, add(head, seriesEdge)), head };
+  }
+  function startsSeries(x, scope2) {
+    return point2(x, seriesOwner(scope2)) && !isZero(x.argument) && point2(unit(exposed(x)[0]), beta2);
+  }
+  function seriesDigits(parts2, scope2, final, link, upper2) {
     const digits2 = [];
-    let i = 0, closes = false;
+    let i = 0, closes = false, consumed = false, extension;
     while (i < parts2.length && point2(unit(parts2[i]), beta2)) {
       const child2 = unit(parts2[i]), end = i + 1 === parts2.length;
+      const body2 = exposed(child2);
+      if (end && coefficient(parts2[i]) === 1n && body2.length && startsSeries(body2.at(-1), scope2)) {
+        const value2 = seriesExponent([...body2.slice(0, -1), apply(beta2)], beta2, scope2, false);
+        if (!value2) return;
+        digits2.push(omegaPower(value2));
+        extension = body2.at(-1);
+        closes = false;
+        i++;
+        break;
+      }
       const slot = end ? link : { value: beta2 };
-      const value = seriesExponent(exposed(child2), beta2, scope2, final && end, slot);
+      const value = seriesExponent(body2, beta2, scope2, final && end, slot, true);
       if (!value) return;
-      digits2.push(multiple(omegaPower(value), coefficient(parts2[i])));
+      const n = coefficient(parts2[i]);
+      const digit3 = upper2 && startsHigherBeta(child2) ? (x) => scopedProject(secondBeta, x) : omegaPower;
+      if (end && n > 1n && point2(leafOf(child2), scope2?.slot ?? self)) {
+        const earlier2 = seriesExponent(body2, beta2, scope2, false, { value: beta2 }, true);
+        if (!earlier2) return;
+        digits2.push(multiple(digit3(earlier2), n - 1n), digit3(value));
+      } else digits2.push(multiple(digit3(value), n));
       if (insideBeta(child2)) closes = point2(leafOf(child2), beta2);
       i++;
-      if (slot?.used && !end && isOne(parts2[i])) i++;
+      if (slot?.used && !end && parts2[i].kind === "number") {
+        if (isOne(parts2[i])) i++;
+        else consumed = true;
+      }
     }
     if (closes) digits2.push(one);
-    return { power: add(...digits2), i };
+    return { power: add(...digits2), i, consumed, extension };
+  }
+  function openSeries(parts2) {
+    const path = spine(join(parts2));
+    for (let i = 0; i + 1 < path.length; i++) {
+      const { point: s, before } = path[i];
+      if (s.level !== 2 || !at2(s, second2) && !seriesWeight(s)) continue;
+      const next2 = after(s, 3), child2 = path[i + 1];
+      const closed2 = i + 2 === path.length && isZero(child2.before) && at2(child2.point, after(s, 1));
+      if (closed2 && at2(s, second2)) return;
+      if (!closed2 && !at2(child2.point, next2)) return;
+      const body2 = sum([before, apply(next2)]);
+      const head = terms(enclose(path, body2, 0, i - 1));
+      if (closed2) return { head };
+      const argument = enclose(path, zero, i + 1);
+      const inner = at2(s, second2) ? argument : rebind(argument, { point: s, image: second2 });
+      return { head, branch: apply(second2, inner) };
+    }
+  }
+  function restoreSeries(high, child2) {
+    const path = spine(high), last2 = path.at(-1);
+    const q = last2.point;
+    if (q.level !== 3 || q.index.kind !== "number") return;
+    const s = isOne(q.index) ? second2 : after(point(3, predecessor(q.index)), 2);
+    const body2 = !child2 ? apply(after(s, 1)) : at2(s, second2) ? child2 : rebind(child2, { point: second2, image: s });
+    return enclose(path, sum([last2.before, apply(s, body2)]), 0, path.length - 2);
   }
   function seriesStart(parts2, scope2, final, link) {
     let k = 0;
     while (k < parts2.length && comparePoints(name(unit(parts2[k])), beta2) > 0) k++;
-    const digits2 = seriesDigits(parts2.slice(k), scope2, final, link);
+    const digits2 = seriesDigits(parts2.slice(k), scope2, final, link, k > 0);
     if (!digits2) return;
-    let argument;
+    let argument, opened;
     if (!k) {
       argument = times(seriesEdge, omegaPower(add(one, digits2.power)));
     } else {
-      const upper2 = seriesHead(parts2.slice(0, k));
-      const head = seriesExponent(upper2, beta2, scope2, final && k === parts2.length);
+      if (!scope2 && k === parts2.length) opened = openSeries(parts2);
+      const { upper: upper2, owner, copies } = seriesHead(opened?.head ?? parts2.slice(0, k));
+      const slot = k < parts2.length ? { value: beta2 } : void 0;
+      let head = seriesExponent(upper2, beta2, scope2, final && k === parts2.length, slot);
+      if (slot?.used && parts2[k].kind === "number") digits2.consumed = true;
       if (!head) return;
-      const closes = name(leafOf(unit(upper2.at(-1)))).level === beta2.level;
+      if (copies > 1n) head = add(head, multiple(collapse2(after(owner, 3), head), copies - 1n));
+      const closes = !opened && name(leafOf(unit(upper2.at(-1)))).level === beta2.level;
       const power3 = add(closes ? one : zero, digits2.power);
       argument = isZero(power3) ? head : add(head, scopedProject(secondBeta, add(head, power3)));
     }
-    return { base: scopedProject(beta2, argument), argument, i: k + digits2.i };
+    let i = k + digits2.i, branch = opened?.branch ?? digits2.extension;
+    let count = 1n;
+    if (compare(argument, seriesFixed) >= 0 && i < parts2.length && startsSeries(unit(parts2[i]), scope2)) {
+      branch = parts2[i++];
+    }
+    if (branch) {
+      const group2 = exposed(unit(branch)), inner = seriesLayer(argument, scope2);
+      const children2 = exposed(unit(group2[0]));
+      let slot = link;
+      if (group2.length > 1) {
+        if (group2.length !== 2 || !point2(group2[1], beta2) || !point2(leafOf(unit(group2[0])), inner.slot)) return;
+        const following = exposed(group2[1]), after2 = betaBase2(following, inner, final, link);
+        if (!after2 || after2.i !== following.length) return;
+        slot = { value: scopedProject(beta2, add(argument, after2.argument)) };
+      }
+      const continuation = betaBase2(children2, inner, final && i === parts2.length, slot);
+      if (group2.length > 1 && !slot.used) return;
+      if (!continuation || continuation.i !== children2.length) return;
+      let tail2 = continuation.argument;
+      if (k && startsHigherBeta(unit(group2[0]))) {
+        const terms3 = terms(tail2);
+        let j = terms3.length;
+        while (j && compare(terms3[j - 1], secondBeta) < 0) j--;
+        tail2 = add(collapse2(secondBeta, join(terms3.slice(0, j))), join(terms3.slice(j)));
+      }
+      argument = add(argument, multiple(tail2, coefficient(branch)));
+      count = coefficient(group2[0]);
+    }
+    return { base: multiple(scopedProject(beta2, argument), count), argument, i, consumed: digits2.consumed };
   }
   function betaBase2(parts2, scope2, final, link) {
     const first4 = seriesStart(parts2, scope2, final, link);
     if (!first4) return;
     let { base: base2, argument, i } = first4;
-    if (scope2 !== nested && (principal2(base2, beta2) || base2.kind === "indexed")) {
+    if (scope2 !== nested && (principal2(base2, beta2) || base2.kind === "indexed" || scope2?.head)) {
       const start = i;
       while (i < parts2.length) {
         const part = unit(parts2[i]);
-        if (!point2(part, second2) && !(point2(part, self) && point2(unit(part.argument), nextSelf2))) break;
+        const marker = scope2?.head ? scope2.slot : self;
+        if (!point2(part, second2) && !(point2(part, marker) && point2(unit(part.argument), after(marker, 1)))) break;
         i++;
       }
       if (start < i) {
@@ -3904,16 +4237,38 @@ var BMSProjection = (() => {
         base2 = scopedProject(beta2, argument);
       }
     }
-    return { base: base2, argument, i };
+    if (scope2?.anchor && movable(base2)) base2 = offsetPoint(scope2.anchor, base2);
+    return { base: base2, argument, i, consumed: first4.consumed };
   }
-  function betaValue(x, scope2, final, link) {
+  function betaValue(x, scope2, final, link, previous) {
     const parts2 = exposed(x), first4 = betaBase2(parts2, scope2, final, link);
     if (!first4) return;
     const { base: base2, i } = first4;
+    const term = parts2[i];
+    if (scope2?.anchor && movable(base2) && i + 1 === parts2.length) {
+      const high = innerIndex(term, after(scope2.owner, 2), base2, previous, final, link);
+      if (high) return high;
+    }
+    if (!scope2 && movable(base2) && term && aboveSecond(unit(term))) {
+      const last2 = i + 1 === parts2.length, n = coefficient(term);
+      const upper2 = nextIndex(base2);
+      const level = { inside: previous?.length && compare(firstIndex(previous[0]), upper2) > 0 };
+      const high = indexFactor(unit(term), base2, final && last2, last2 ? link : void 0, level);
+      if (high) {
+        const low = seriesExponent(parts2.slice(i + 1), base2, scope2, final, link);
+        if (!low) return;
+        if (!level.raised && !level.inside) return times(base2, omegaPower(add(multiple(high, n), low)));
+        if (!level.inside && last2 && n === 1n) return high;
+        const copies = multiple(collapse2(upper2, high), n - 1n);
+        const value = add(high, copies, low);
+        if (!level.inside) return add(high, scopedProject(upper2, value));
+        return returnAt(previous, value, upper2);
+      }
+    }
     const power3 = seriesExponent(parts2.slice(i), base2, scope2, final, link);
-    if (power3) return times(base2, omegaPower(power3));
+    if (power3) return times(base2, omegaPower(first4.consumed ? predecessor(power3) : power3));
   }
-  function headValue(x, scope2, final = true, link) {
+  function headValue(x, scope2, final = true, link, previous) {
     if (aboveSecond(x)) {
       let t = x;
       while (t.argument.kind === "projected" && point2(t.argument, after(t.subscript, 2)) && !isZero(t.argument.argument) && comparePoints(name(unit(exposed(t.argument)[0])), t.argument.subscript) > 0) t = t.argument;
@@ -3934,7 +4289,7 @@ var BMSProjection = (() => {
       return factorExponent(parts2, second2, scope2, final);
     }
     if (!point2(x, beta2)) return factorValue(x, second2, scope2, final);
-    return betaValue(x, scope2, final, link);
+    return betaValue(x, scope2, final, link, previous);
   }
   function readFactors(x, origin2, scope2) {
     const parts2 = [];
@@ -3945,25 +4300,198 @@ var BMSProjection = (() => {
     }
     return sum(parts2);
   }
-  function readSeriesExponent(t, origin2, scope2, link, inside = false) {
+  function indexSource(b, origin2, point3 = second2) {
+    if (b.kind !== "point") return;
+    const host = b.level === 2 ? b : anchor(b);
+    if (!movable(host ?? zero) || compare(host, origin2) <= 0) return;
+    const n = difference(origin2.index, host.index);
+    if (n.kind !== "number") return;
+    const owner = point(2, add(predecessor(point3.index), n));
+    const s = after(owner, b.level === 1 ? 2 : 1);
+    const weight2 = indexWeight(s, origin2, point3);
+    if (weight2 && same(weight2, b)) return s;
+  }
+  function readRaisedBeta(x, origin2, link, pending, host = second2) {
+    if (x.kind === "projection" && same(x.argument, x.subscript) && x.subscript.level === 1) {
+      const bound = origin(x.subscript);
+      if (!movable(bound)) return;
+      const start = readRaisedBeta(bound, origin2, link, pending, host), slot = after(host, 1);
+      if (start) return apply(beta2, sum([start.argument, apply(slot, apply(after(slot, 1)))]));
+      return;
+    }
+    const lead = baseOf(x), edge3 = lead.kind === "point" && lead.level === 1;
+    const base2 = edge3 ? anchor(lead) : lead;
+    if (!base2 || !movable(base2) || compare(base2, origin2) <= 0 || edge3 && !same(lead, boundary2(base2, 1))) return;
+    const delta = difference(origin2.index, base2.index);
+    if (compare(delta, omega) < 0) return;
+    const parts2 = terms(delta).slice();
+    const local = {};
+    const power3 = log(x), rest2 = difference(lead, power3);
+    const extra = readSeriesExponent(rest2, base2, atIndex(origin2, host), local);
+    if (!extra) return;
+    const startDepth = BigInt(host.index.value);
+    let depth = parts2.reduce((n, t) => n + coefficient(t), startDepth - 1n);
+    if (depth > 0xffffffffn) throw new RangeError("展开 α 下标所需的作用域数超过 JS 数组长度");
+    const owner = (n) => point(2, natural(n));
+    let branch = edge3 && !same(rest2, power3) ? apply(owner(depth + 1n)) : zero;
+    if (isSuccessor(delta)) {
+      if (!edge3) branch = apply(after(owner(depth), 1));
+      for (let n = coefficient(parts2.pop()); n > 0n; n--) branch = apply(owner(depth--), branch);
+    }
+    let entry;
+    for (let i = parts2.length - 1; i >= 0; i--) {
+      const start = point(2, unit(parts2[i])), prefix = readBeta(start, start, atIndex(origin2, host), local);
+      if (!prefix) return;
+      for (let n = coefficient(parts2[i]); n > 0n; n--) {
+        entry = apply(beta2, sum([prefix.argument, branch, depth === startDepth ? extra : zero]));
+        if (depth > startDepth) branch = apply(owner(depth--), entry);
+      }
+    }
+    if (!local.target) return entry;
+    if (same(local.target, origin2)) {
+      if (link) link.target = origin2;
+      return entry;
+    }
+    const next2 = readRaisedBeta(local.target, origin2, void 0, void 0, host);
+    if (next2 && pending) {
+      pending.follow = next2;
+      return entry;
+    }
+    if (next2) return sum([entry, next2]);
+  }
+  function beforeIndex(x) {
+    if (!movable(x)) return;
+    const parts2 = terms(x.index), last2 = parts2.at(-1);
+    return point(2, join([...parts2.slice(0, -1), ...terms(multiple(unit(last2), coefficient(last2) - 1n))]));
+  }
+  function readInnerIndex(value, origin2, host, link) {
+    const terms3 = terms(value);
+    if (terms3.length < 2) return;
+    const first4 = firstIndex(unit(terms3[0]));
+    if (!movable(first4) || compare(first4, nextIndex(origin2)) <= 0) return;
+    const term = unit(terms3.at(-1)), base2 = baseOf(term);
+    const projected = base2.kind === "projection" && movable(base2.subscript) && isSuccessor(base2.subscript.index);
+    let prior = beforeIndex(projected ? base2.subscript : base2), cut2;
+    if (!projected && term.kind === "power" && movable(base2) && compare(base2, first4) < 0) {
+      const shift = terms(difference(base2, log(term)));
+      const anchor3 = beforeIndex(shift.at(-1) ?? zero);
+      if (anchor3 && compare(anchor3, origin2) > 0 && compare(anchor3, base2) < 0) {
+        prior = anchor3;
+        cut2 = times(base2, omegaPower(add(...shift.slice(0, -1), anchor3)));
+      }
+    }
+    if (!prior || compare(prior, origin2) <= 0 || compare(prior, first4) >= 0) return;
+    const previous = join(cut2 ? [...terms3.slice(0, -1), cut2] : terms3.slice(0, -1));
+    const argument = projected ? add(base2.argument, difference(base2, log(term))) : value;
+    const next2 = after(host, 2);
+    const opening = same(prior, nextIndex(origin2)) ? void 0 : readRaisedBeta(prior, origin2, void 0, void 0, host);
+    if (!opening && !same(prior, nextIndex(origin2))) return;
+    const prefix = readIndexSum(previous, origin2, void 0, host);
+    const body2 = readIndexSum(argument, prior, link, next2);
+    if (!prefix || !body2) return;
+    const branch = apply(next2, body2);
+    return sum([prefix, opening ? apply(beta2, sum([opening.argument, branch])) : branch]);
+  }
+  function readIndexSum(value, origin2, link, host = second2) {
+    const inner = readInnerIndex(value, origin2, host, link);
+    if (inner) return inner;
+    const parts2 = terms(value), out = [];
+    let follow;
+    for (let i = 0; i < parts2.length; i++) {
+      const t = parts2[i], x = unit(t), b = baseOf(x), s = indexSource(b, origin2, host);
+      if (!s && compare(b, nextIndex(origin2)) >= 0) {
+        const pending = {};
+        const entry = readRaisedBeta(x, origin2, i + 1 === parts2.length ? link : void 0, pending, host);
+        if (!entry) return;
+        if (follow && compare2(entry, follow) <= 0) out.push(follow);
+        follow = pending.follow;
+        out.push(multiple(entry, coefficient(t)));
+        continue;
+      }
+      if (follow) {
+        out.push(follow);
+        follow = void 0;
+      }
+      if (!s) {
+        const rest2 = readSeriesExponent(join(parts2.slice(i)), origin2, void 0, link);
+        if (!rest2) return;
+        out.push(rest2);
+        break;
+      }
+      const power3 = difference(b, log(x));
+      const body2 = readIndexSum(power3, origin2, i + 1 === parts2.length ? link : void 0, host);
+      if (!body2) return;
+      out.push(multiple(apply(s, body2), coefficient(t)));
+    }
+    if (follow) out.push(follow);
+    return sum(out);
+  }
+  function readIndexFactor(x, origin2, link) {
+    const base2 = baseOf(x);
+    if (base2.kind !== "point" || base2.level !== 1 || compare(base2.index, origin2) <= 0 || compare(base2.index, nextIndex(origin2)) >= 0) return;
+    const exponent2 = difference(base2, log(x));
+    const parts2 = terms(difference(successor(origin2), base2.index)), out = [];
+    for (const part of parts2) {
+      const digits2 = readSeriesExponent(log(unit(part)), origin2, void 0, isZero(exponent2) ? link : void 0);
+      if (!digits2) return;
+      out.push(multiple(apply(third, digits2), coefficient(part)));
+    }
+    const rest2 = readSeriesExponent(exponent2, origin2, void 0, link);
+    if (rest2) return apply(second2, sum([...out, rest2]));
+  }
+  function firstIndex(x) {
+    let base2 = baseOf(x);
+    while (base2.kind === "point" && base2.level === 1) base2 = unit(terms(base2.index)[0]);
+    if (base2.kind === "point" && base2.level === 2 && (base2.index.kind === "sum" || base2.index.kind === "multiple")) base2 = point(2, unit(terms(base2.index)[0]));
+    return base2;
+  }
+  function readSeriesExponent(t, origin2, scope2, link, inside = false, owner = beta2) {
     const parts2 = terms(t), out = [];
-    const local = scope2 === nested && origin2 !== beta2;
-    const marker = local ? nested.slot : self;
+    const local = scope2?.slot;
+    const marker = local ? scope2.slot : self;
     for (let i = 0; i < parts2.length; i++) {
       const part = parts2[i], x = unit(part), b = baseOf(x), n = coefficient(part);
       const end = i + 1 === parts2.length;
       let u;
       const high = origin2 === beta2 && seriesSource(b);
       if (inside && same(x, beta2)) {
-        out.push(apply(self, multiple(apply(nextSelf2), n)));
+        const preceding = out.at(-1);
+        if (preceding && point2(preceding, second2) && isZero(preceding.argument) && n === 1n)
+          out[out.length - 1] = apply(second2, apply(nested.slot));
+        else out.push(apply(marker, multiple(apply(after(marker, 1)), n)));
         continue;
       }
-      if (high) {
+      if (origin2 === beta2 && principal2(x, gamma)) {
+        const body2 = readHigherArgument(x.argument);
+        if (!body2) return;
+        u = apply(gamma, body2);
+      } else if (origin2 === beta2 && principal2(b, secondBeta) && compare(b.argument, secondBeta) >= 0) {
+        const value = add(b.argument, difference(b, log(x)));
+        const child2 = readSeriesExponent(value, beta2, scope2, end ? link : void 0);
+        if (!child2) return;
+        u = apply(beta2, child2);
+      } else if (high) {
+        if (high.s === gamma && same(b, betaLimit) && x.kind === "power" && n === 1n) {
+          const factors = terms(log(x)), closed2 = factors.length === 1;
+          if (same(unit(factors[0]), b) && (closed2 || factors.length === 2 && same(factors[1], secondBeta))) {
+            const count = coefficient(factors[0]) - BigInt(closed2);
+            out.push(apply(gamma, multiple(apply(after(beta2, 1)), count)));
+            if (closed2) out.push(apply(gamma));
+            continue;
+          }
+        }
         const shift = difference(b, log(x));
-        const extra = readSeriesExponent(shift, origin2, scope2, end ? link : void 0);
+        const extra = readSeriesExponent(shift, origin2, scope2, end ? link : void 0, false, high.owner);
         if (!extra) return;
-        u = apply(high.s, extra);
-        for (let n2 = BigInt(high.owner.index.value); n2 > 1n; n2--) u = apply(point(3, natural(n2)), u);
+        u = multiple(apply(high.s, high.prefix ? sum([high.prefix, extra]) : extra), n);
+        for (let j = BigInt(high.owner.index.value); j > BigInt(owner.index.value); j--) u = apply(point(3, natural(j)), u);
+        out.push(u);
+        continue;
+      } else if (origin2 === beta2 && i === 1 && out.length === 1 && x.kind === "projection" && x.subscript.kind === "point" && x.subscript.level === 3 && x.subscript.index.kind === "number" && compare(x.subscript, secondBeta) > 0 && same(x.argument, parts2[0])) {
+        const previous = out.at(-1);
+        if (!point2(previous, point(3, predecessor(x.subscript.index)))) return;
+        out[out.length - 1] = multiple(previous, n + 1n);
+        continue;
       } else if (same(b, origin2) || origin2 === beta2 && same(b, seriesEdge)) {
         const s = same(b, origin2) ? marker : beta2;
         const shift = difference(b, log(x));
@@ -3971,14 +4499,33 @@ var BMSProjection = (() => {
         if (!extra) return;
         if (end && isZero(extra) && s === marker && link) link.target = origin2;
         u = apply(s, extra);
+      } else if (local && scope2.upper && same(x, scope2.upper)) {
+        u = apply(marker);
+      } else if (local && scope2.head && end && link && principal2(x, beta2) && compare(x.argument, scope2.head) > 0) {
+        link.continuation = difference(scope2.head, x.argument);
+        u = apply(marker);
       } else if (end && link && compare(x, initial2) >= 0 && compare(x, origin2) < 0 && (x.kind === "point" && x.level === 2 || principal2(x, beta2) || x.kind === "indexed") && n === 1n) {
         link.target = x;
-        u = apply(marker);
-      } else if (local && same(x, boundary2(origin2, 1))) {
-        u = apply(third);
-      } else if (origin2 === beta2 && principal2(x, seriesLow) && same(x.argument, seriesLow)) {
+        u = apply(local && (scope2.head || scope2.anchor && same(x, scope2.anchor)) ? self : marker);
+      } else if (local && scope2.anchor && principal2(x, scope2.upper)) {
+        u = readIndexedBranch(x.argument, scope2.anchor, end ? link : void 0);
+      } else if (!scope2 && movable(origin2) && principal2(x, nextIndex(origin2))) {
+        u = readIndexedBranch(x.argument, origin2, end ? link : void 0);
+      } else if (!scope2 && movable(origin2) && principal2(x, boundary2(origin2, 1)) && same(unit(x.argument), x.subscript)) {
+        u = apply(self, multiple(apply(nextSelf2), coefficient(x.argument)));
+      } else if (!scope2 && movable(origin2) && b.kind === "point" && b.level === 1 && compare(b, origin2) > 0) {
+        u = readIndexFactor(x, origin2, end ? link : void 0);
+      } else if (local && scope2.anchor && principal2(x, boundary2(scope2.anchor, 1)) && same(x.subscript, x.argument)) {
         u = apply(self, apply(nextSelf2));
-      } else u = readFactor(x, local ? second2 : origin2, scope2);
+      } else if (local && same(b, boundary2(origin2, 1))) {
+        const exponent2 = readSeriesExponent(difference(b, log(x)), origin2, scope2, end ? link : void 0);
+        if (!exponent2) return;
+        u = apply(scope2.owner ? after(scope2.owner, 2) : third, exponent2);
+      } else if (origin2 === beta2 && principal2(x, seriesSelf) && same(x.argument, seriesSelf)) {
+        u = apply(second2, apply(nested.slot));
+      } else if (origin2 === beta2 && principal2(x, seriesLow) && same(unit(x.argument), seriesLow)) {
+        u = apply(marker, multiple(apply(after(marker, 1)), coefficient(x.argument)));
+      } else u = readFactor(x, local ? scope2.anchor ?? second2 : origin2, scope2);
       if (!u) return;
       out.push(multiple(u, n));
     }
@@ -3991,62 +4538,148 @@ var BMSProjection = (() => {
     if (!same(omegaPower(log(b.index)), b.index)) return;
     return times(seriesEdge, b.index);
   }
+  function readIndexedBranch(x, origin2, link) {
+    const lead = baseOf(unit(terms(x)[0])), s = indexSource(lead, origin2);
+    if (!s && compare(lead, nextIndex(origin2)) < 0) return;
+    let part = readIndexSum(x, origin2, link);
+    if (!part) return;
+    const owner = s ? anchor(s) ?? point(2, predecessor(s.index)) : second2;
+    for (let n = BigInt(owner.index.value); n > 1n; n--) part = apply(point(2, natural(n)), part);
+    return part;
+  }
   function readBeta(x, base2, scope2, link) {
     const argument = seriesArgument(base2);
     if (!argument) return;
-    const terms3 = terms(argument), main = terms3[0];
+    const terms3 = terms(argument), main = terms3[0] && unit(terms3[0]);
     if (!main) return;
     const out = [];
-    let power3 = zero, k = 0;
-    if (compare(main, secondBeta) >= 0) {
+    let power3 = zero, k = 0, finish = false, upperTail, reopen2 = false;
+    const upper2 = compare(main, secondBeta) >= 0;
+    if (upper2) {
       while (k < terms3.length && compare(terms3[k], secondBeta) >= 0) k++;
       const head = join(terms3.slice(0, k));
-      const high = readSeriesExponent(head, beta2, scope2);
+      const slot = {};
+      const high = readSeriesExponent(head, beta2, scope2, slot);
+      finish = slot.target === beta2 && k === terms3.length;
       if (!high) return;
       out.push(high);
-      const closes = name(leafOf(last(high))).level === beta2.level;
+      const closes2 = name(leafOf(last(high))).level === beta2.level;
       const term = terms3[k], returned = term && baseOf(unit(term));
-      if (returned && principal2(returned, secondBeta) && compare(returned.argument, head) >= 0) {
+      if (returned && principal2(returned, secondBeta) && compare(returned.argument, head) <= 0 && same(returned, unit(term))) {
+        upperTail = returned.argument;
+      } else if (returned && principal2(returned, secondBeta) && compare(returned.argument, head) >= 0) {
         if (coefficient(term) !== 1n) return;
         power3 = add(difference(head, returned.argument), difference(returned, log(term)));
         k++;
       }
-      if (closes) {
-        if (isZero(power3)) return;
-        power3 = difference(one, power3);
+      if (closes2) {
+        if (isZero(power3)) reopen2 = true;
+        else power3 = difference(one, power3);
       }
     } else {
-      if (!same(baseOf(main), seriesEdge) || coefficient(main) !== 1n) return;
+      if (!same(baseOf(main), seriesEdge)) return;
       power3 = difference(one, difference(seriesEdge, log(main)));
       k++;
     }
-    if (compare(power3, seriesEdge) >= 0 && isSuccessor(power3)) power3 = predecessor(power3);
     const digits2 = terms(power3);
-    let finish = false;
+    let closes = false, follower;
     for (let i = 0; i < digits2.length; i++) {
       const t = digits2[i], current = {};
-      const body2 = readSeriesExponent(log(unit(t)), beta2, scope2, current);
+      if (closes && t.kind === "number") {
+        out.push(multiple(apply(beta2), coefficient(t) - 1n));
+        closes = false;
+        continue;
+      }
+      const value = unit(t), inner = baseOf(value);
+      const exponent2 = upper2 && principal2(inner, secondBeta) ? add(inner.argument, difference(inner, log(value))) : log(value);
+      const body2 = readSeriesExponent(exponent2, beta2, scope2, current);
       if (!body2) return;
-      out.push(multiple(apply(beta2, body2), coefficient(t)));
+      const digit3 = apply(beta2, body2);
+      if (!isZero(body2)) closes = point2(leafOf(digit3), beta2);
+      out.push(multiple(digit3, coefficient(t)));
+      if (current.continuation && i + 1 === digits2.length) {
+        const next2 = collapse2(beta2, current.continuation);
+        follower = readBeta(next2, next2, scope2);
+        if (!follower) return;
+      }
       if (current.target && i + 1 === digits2.length) {
         if (current.target === beta2) finish = true;
         else if (link) link.target = current.target;
         else return;
       }
     }
-    if (terms3.length > k) {
+    const repeated2 = upper2 ? 0n : coefficient(terms3[0]) - 1n;
+    const nextSeries = terms3[k] && same(baseOf(unit(terms3[k])), seriesEdge);
+    if (compare(main, seriesFixed) >= 0 && (upperTail || repeated2 || nextSeries)) {
+      const rest2 = terms3.slice(k);
+      if (upperTail) rest2[0] = upperTail;
+      if (repeated2) rest2.unshift(main);
+      const layer = seriesLayer(main, scope2), next2 = collapse2(beta2, join(rest2));
+      const child2 = readBeta(next2, next2, layer, link);
+      if (!child2 || repeated2 > 1n && terms3.length > k) return;
+      const branch = multiple(apply(layer.owner, child2), repeated2 || 1n);
+      if (reopen2) {
+        const opened = restoreSeries(out.pop(), child2);
+        if (!opened) return;
+        out.push(opened);
+      } else if (closes) {
+        const digit3 = out.pop();
+        if (!digit3 || !point2(unit(digit3), beta2)) return;
+        const path = spine(unit(digit3)), tip = path.at(-1);
+        if (path.length < 2 || !at2(tip.point, beta2)) return;
+        const body2 = enclose(path, sum([tip.before, branch]), 0, path.length - 2);
+        out.push(multiple(unit(digit3), coefficient(digit3) - 1n), body2);
+      } else out.push(branch);
+      finish = false;
+    } else if (reopen2) {
+      if (terms3.length !== k) return;
+      const opened = restoreSeries(out.pop());
+      if (!opened) return;
+      out.push(opened);
+    } else if (terms3.length > k) {
       const inner = readSeriesExponent(join(terms3.slice(k)), beta2, scope2, void 0, true);
       if (!inner) return;
       out.push(inner);
       finish = false;
     }
+    if (!scope2 && movable(base2)) {
+      const part = readIndexedBranch(x, base2, link);
+      if (part) return apply(beta2, sum([...out, part]));
+    }
     const extra = readSeriesExponent(difference(base2, log(x)), base2, scope2, link);
     if (!extra) return;
-    if (finish && isZero(extra)) out.push(one);
-    return apply(beta2, sum([...out, extra]));
+    if (finish && extra.kind === "number") out.push(one);
+    const entry = apply(beta2, sum([...out, extra]));
+    return follower ? sum([entry, follower]) : entry;
   }
   function readHead(x, scope2, link) {
-    let base2 = baseOf(x);
+    const base2 = baseOf(x);
+    if (x.kind === "projection" && movable(x.subscript) && isSuccessor(x.subscript.index)) {
+      const folded = project(x.subscript, x.argument);
+      if (!same(folded, x)) return readHead(folded, scope2, link);
+    }
+    if (x.kind === "projection" && x.subscript.kind === "point" && x.subscript.level === 1 && same(unit(x.argument), x.subscript)) {
+      const field = origin(x.subscript), origin2 = firstIndex(field);
+      if (movable(field)) {
+        const prefix = readBeta(field, origin2, scope2);
+        if (!prefix) return;
+        const path = spine(prefix), inner = path.findIndex((p) => at2(p.point, second2));
+        const marker = scope2 || inner > 0 ? nested.slot : self;
+        const tail2 = apply(marker, multiple(apply(after(marker, 1)), coefficient(x.argument)));
+        if (inner < 0) return apply(beta2, sum([prefix.argument, tail2]));
+        if (path[inner + 1] && at2(path[inner + 1].point, beta2)) {
+          const part = enclose(path, zero, inner + 2);
+          return enclose(path, sum([part, tail2]), 0, inner + 1);
+        }
+      }
+      if (!scope2 && movable(origin2) && field.kind === "point" && field.level === 1 && compare(field, origin2) > 0) {
+        const prefix = readBeta(origin2, origin2), factor2 = readIndexFactor(field, origin2);
+        if (prefix && factor2) {
+          const slots = multiple(apply(nested.slot), coefficient(x.argument));
+          return apply(beta2, sum([prefix.argument, apply(second2, sum([factor2.argument, slots]))]));
+        }
+      }
+    }
     if (compare(base2, initial2) < 0) {
       if (scope2 === nested) return readFactor(x, second2, scope2);
       if (compare(base2, edge2) > 0) return readHigherPoint(x, scope2);
@@ -4054,11 +4687,21 @@ var BMSProjection = (() => {
       if (y && (point2(y, self) || point2(y, second2))) return y;
       return;
     }
-    if (base2.kind === "point" && base2.level === 1 && base2.index.kind === "sum") base2 = base2.index.terms[0];
-    if (base2.kind === "point" && base2.level === 2 && (base2.index.kind === "sum" || base2.index.kind === "multiple")) base2 = point(2, unit(terms(base2.index)[0]));
-    return readBeta(x, base2, scope2, link);
+    return readBeta(x, firstIndex(base2), scope2, link);
   }
   var endsAtAlpha = (x) => name(leafOf(x)).level === alpha.level;
+  function cutAtSecond(x) {
+    if (movable(x) && compare(x.index, second2) >= 0 && compare(x.index, initial2) < 0)
+      return point(2, second2);
+    if (x.kind !== "power") return;
+    const terms3 = terms(log(x));
+    for (let i = 0; i < terms3.length; i++) {
+      const term = terms3[i];
+      if (compare(term, second2) < 0) break;
+      const inner = compare(term, initial2) < 0 ? second2 : cutAtSecond(unit(term));
+      if (inner) return omegaPower(add(...terms3.slice(0, i), inner));
+    }
+  }
   function readBound(head, read) {
     const terms3 = terms(head);
     if (!terms3.length || compare(terms3[0], initial2) < 0) return;
@@ -4076,11 +4719,9 @@ var BMSProjection = (() => {
       if (n > k) outer = join(terms3.slice(0, k));
       for (let i = 0; i < k; i++) {
         const t = unit(terms3[i]), base2 = baseOf(t);
-        if (!seriesArgument(base2)) continue;
-        const shift = terms(difference(base2, log(t)));
-        const j = shift.findIndex((a) => compare(a, second2) >= 0 && compare(a, initial2) < 0);
-        if (j < 0) continue;
-        const cut2 = times(base2, omegaPower(add(...shift.slice(0, j), second2)));
+        if (!seriesArgument(firstIndex(base2))) continue;
+        const cut2 = cutAtSecond(t);
+        if (!cut2) continue;
         if (i + 1 < n || coefficient(terms3[i]) > 1n || !same(t, cut2))
           outer = join([...terms3.slice(0, i), cut2]);
         break;
@@ -4127,14 +4768,116 @@ var BMSProjection = (() => {
     for (let n = level - 1n; n > 1n; n--) first4 = apply(point(2, natural(n)), first4);
     return sum([first4, next2, suffix]);
   }
+  function readIndexPrefix(head, read) {
+    const parts2 = terms(head), first4 = parts2[0] && unit(parts2[0]);
+    if (!first4 || compare(first4, initial2) < 0) return;
+    const origin2 = firstIndex(first4);
+    if (!movable(origin2)) return;
+    const bound = nextIndex(origin2);
+    if (compare(first4, bound) <= 0) return;
+    let k = 0;
+    while (k < parts2.length && compare(parts2[k], bound) >= 0) k++;
+    const main = join(parts2.slice(0, k));
+    const link = {};
+    const prefix = readBeta(main, origin2, void 0, link);
+    if (!prefix) return;
+    const out = [prefix];
+    if (k < parts2.length) {
+      const term = unit(parts2[k]), b = baseOf(term);
+      if (principal2(b, bound)) {
+        const value = add(b.argument, difference(b, log(term)));
+        if (compare(value, main) > 0) {
+          const rest2 = readSeriesExponent(difference(main, value), origin2, void 0, link);
+          if (!rest2 || coefficient(parts2[k]) !== 1n) return;
+          out[0] = apply(beta2, sum([prefix.argument, rest2]));
+        } else {
+          const repeated2 = readBeta(value, origin2);
+          if (!repeated2) return;
+          out.push(multiple(repeated2, coefficient(parts2[k])));
+        }
+        k++;
+      }
+    }
+    if (link.target) {
+      const follower = readHead(link.target);
+      if (!follower) return;
+      out.push(follower);
+    }
+    if (k < parts2.length) {
+      const tail2 = join(parts2.slice(k));
+      const extra = compare(parts2[k], initial2) >= 0 ? readPlainPrefix(tail2, read) : readFactors(tail2, second2);
+      if (!extra) return;
+      out.push(extra);
+    }
+    return sum(out);
+  }
+  function indexCut(x, first4, repeated2, following) {
+    if (movable(x) && movable(x.index)) {
+      const origin2 = firstIndex(x.index);
+      if (compare(x.index, nextIndex(origin2)) >= 0 || repeated2 || following && compare(following, nextIndex(origin2)) >= 0)
+        return { origin: origin2, cut: point(2, origin2) };
+    }
+    if (x.kind !== "power" || !same(firstIndex(x), first4)) return;
+    const shift = terms(log(x));
+    for (let j = 0; j < shift.length; j++) {
+      const factor2 = unit(shift[j]);
+      const inner = indexCut(factor2, first4, coefficient(shift[j]) > 1n, shift[j + 1]);
+      const field = factor2.kind !== "projection" ? factor2 : movable(factor2.subscript) ? factor2.subscript : same(factor2.argument, factor2.subscript) ? origin(factor2.subscript) : factor2;
+      const origin2 = inner?.origin ?? firstIndex(field);
+      if (!movable(origin2) || compare(origin2, first4) >= 0) continue;
+      if (same(shift[j], origin2) && !repeated2 && (!following || compare(following, nextIndex(origin2)) < 0)) continue;
+      return { origin: origin2, cut: omegaPower(add(...shift.slice(0, j), inner?.cut ?? origin2)) };
+    }
+  }
+  function readIndexReturn(head, read) {
+    const parts2 = terms(head);
+    if (!parts2.length) return;
+    const first4 = firstIndex(unit(parts2[0]));
+    if (!movable(first4) || compare(first4, initial2) <= 0) return;
+    for (let i = 0; i < parts2.length; i++) {
+      const x = unit(parts2[i]), base2 = baseOf(x);
+      const projected = base2.kind === "projection" && movable(base2.subscript) && isSuccessor(base2.subscript.index);
+      const split3 = indexCut(x, first4, coefficient(parts2[i]) > 1n, parts2[i + 1]);
+      const field = projected ? base2.subscript : base2.kind === "projection" && same(base2.subscript, base2.argument) ? origin(base2.subscript) : base2;
+      const origin2 = split3?.origin ?? firstIndex(field), cut2 = split3?.cut;
+      if (!movable(origin2) || !seriesArgument(origin2) || !i && !cut2) continue;
+      const upper2 = nextIndex(origin2);
+      if (compare(first4, upper2) <= 0 || !projected && compare(x, upper2) < 0) continue;
+      const previous = cut2 ? join([...parts2.slice(0, i), cut2]) : join(parts2.slice(0, i));
+      let k = i + 1, inside;
+      if (projected && same(base2.subscript, upper2)) {
+        if (coefficient(parts2[i]) !== 1n) return;
+        inside = add(base2.argument, difference(base2, log(x)));
+      } else {
+        while (k < parts2.length && compare(parts2[k], upper2) >= 0) k++;
+        inside = join(parts2.slice(0, k));
+      }
+      const terms3 = terms(inside);
+      let end = terms3.length;
+      while (end && compare(terms3[end - 1], upper2) < 0) end--;
+      if (!end) return;
+      const link = {};
+      const main = readIndexSum(join(terms3.slice(0, end)), origin2, link);
+      const low = readSeriesExponent(join(terms3.slice(end)), origin2, void 0, link);
+      const start = readBeta(origin2, origin2);
+      if (!main || !low || !start) return;
+      const branch = apply(beta2, sum([start.argument, apply(second2, main), low]));
+      const prefix = readPlainPrefix(previous, read, void 0, branch);
+      if (!prefix) return;
+      const follow = link.target ? readHead(link.target) : zero;
+      const suffix = readPlainPrefix(join(parts2.slice(k)), read);
+      if (!follow || !suffix) return;
+      return sum([prefix, branch, follow, suffix]);
+    }
+  }
   function readPrefix(head, read, scope2) {
     if (!scope2) {
-      const bound = readUpper(head) ?? readBound(head, read);
+      const bound = readUpper(head) ?? readIndexReturn(head, read) ?? readIndexPrefix(head, read) ?? readBound(head, read);
       if (bound) return bound;
     }
     return readPlainPrefix(head, read, scope2);
   }
-  function readPlainPrefix(head, read, scope2) {
+  function readPlainPrefix(head, read, scope2, following) {
     const out = [];
     let follow;
     for (const term of terms(head)) {
@@ -4150,13 +4893,20 @@ var BMSProjection = (() => {
       if (!out.length && scope2 !== nested && !higher(branch)) return;
       if (follow && compare2(branch, follow) <= 0) out.push(follow);
       follow = void 0;
-      out.push(multiple(branch, coefficient(term)));
+      const n = coefficient(term);
+      if (n > 1n && principal2(a, beta2) && a.argument.kind === "sum" && (same(baseOf(a.argument.terms[1]), seriesEdge) || principal2(a.argument.terms[1], secondBeta) && compare(a.argument.terms[1].argument, a.argument.terms[0]) <= 0)) {
+        const path = spine(branch), at3 = path.findIndex((p) => same(p.point, second2));
+        if (at3 < 0) return;
+        const body2 = enclose(path, zero, at3 + 1);
+        if (!point2(body2, beta2)) return;
+        out.push(enclose(path, multiple(body2, n), 0, at3));
+      } else out.push(multiple(branch, n));
       if (link.target) {
         follow = readHead(link.target, scope2);
         if (!follow || !point2(follow, beta2)) return;
       }
     }
-    if (follow) out.push(follow);
+    if (follow && (!following || compare2(following, follow) <= 0)) out.push(follow);
     return sum(out);
   }
   function followingPoint(x, y, scope2) {
@@ -4183,10 +4933,12 @@ var BMSProjection = (() => {
         continue;
       }
       const link = !scope2?.current && i + 1 < parts2.length ? followingPoint(x, unit(parts2[i + 1]), scope2) : void 0;
-      let v = headValue(x, scope2, open2, link);
+      let v = headValue(x, scope2, open2, link, n === 1n ? out : void 0);
       if (!v && render2 && higher(x)) v = alphaBody(render2(root(x)));
       if (!v) return;
-      if (!scope2 && n > 1n && aboveSecond(x) && compare(v, thirdEdge) >= 0) {
+      if (!scope2 && n > 1n && point2(x, beta2) && movable(firstIndex(v)) && compare(v, nextIndex(firstIndex(v))) > 0) {
+        out.push(v, multiple(collapse2(nextIndex(firstIndex(v)), v), n - 1n));
+      } else if (!scope2 && n > 1n && aboveSecond(x) && compare(v, thirdEdge) >= 0) {
         out.push(v, multiple(collapse2(third, v), n - 1n));
       } else if (n > 1n && (open2 || point2(x, beta2))) {
         const earlier2 = headValue(x, scope2, false, scope2?.current ? void 0 : followingPoint(x, x, scope2));
@@ -4246,7 +4998,8 @@ var BMSProjection = (() => {
       let j = i;
       while (j + i + 1 < path.length && at2(path[j + i].point, after(path[j + source2].point, 1)) && path[j + i + 1].point.level === 2) j += i;
       const copies = multiple(collapse2(second2, head), BigInt(j / i - 1));
-      const entry = add(head, copies), next2 = after(path[j + source2].point, 1);
+      const entry = add(head, copies);
+      const next2 = path[j + source2] ? after(path[j + source2].point, 1) : spine(iterate(limit, natural(j / i + 1), "alter")).at(-1).point;
       const slots = terms(enclose(path, zero, j + 1));
       let value = zero;
       for (let k = slots.length - 1; k >= 0; k--) {
@@ -4291,15 +5044,30 @@ var BMSProjection = (() => {
     return parameters(enclose(path, join(layers), 0, i));
   }
   function digitPower(digits2, closes) {
-    const e = scalar(powers(digits2));
+    const e = add(...terms(digits2).map((t) => {
+      const x = unit(t);
+      if (point2(x, alpha) && point2(x.argument, beta2)) {
+        const value = betaValue(x.argument, void 0, true);
+        if (value) return multiple(collapse2(second2, value), coefficient(t));
+      }
+      return scalar(powers(t));
+    }));
     return add(closes ? one : zero, closesDigit(digits2) ? successor(e) : e);
   }
   function readDigits(e, closes, readPowers) {
     if (closes && isZero(e)) return;
     const power3 = closes ? difference(one, e) : e;
-    const digits2 = fromPowers(readPowers(power3));
+    const decode3 = (value) => sum(terms(value).map((t) => {
+      const x = unit(t);
+      if (principal2(x, second2) && compare(x.argument, initial2) >= 0) {
+        const head = readHead(x.argument);
+        if (head && point2(head, beta2)) return multiple(apply(alpha, head), coefficient(t));
+      }
+      return fromPowers(readPowers(t));
+    }));
+    const digits2 = decode3(power3);
     if (!closesDigit(digits2)) return digits2;
-    if (isSuccessor(power3)) return fromPowers(readPowers(predecessor(power3)));
+    if (isSuccessor(power3)) return decode3(predecessor(power3));
   }
   var firstFixed = times(edge2, second2);
   var firstInaccessible2 = power(edge2, natural(2));
@@ -4404,12 +5172,7 @@ var BMSProjection = (() => {
     let j = i;
     while (j < xs.length && point2(unit(xs[j]), alpha)) j++;
     let value = zero;
-    const n = i === j && xs[i] && repeated(xs[i], true);
-    if (n && !isOmega(n) && i + 1 === xs.length) {
-      const unit2 = collapse2(second2, head);
-      value = multiple(closes ? times(unit2, omega) : unit2, BigInt(n.value) - 1n);
-      j++;
-    } else if (i < j || closes) {
+    if (i < j || closes) {
       const digits2 = join(xs.slice(i, j));
       const exponent2 = digitPower(digits2, closes);
       const tail2 = terms(exponent2).at(-1);
@@ -4417,8 +5180,29 @@ var BMSProjection = (() => {
       const high = isZero(finite) ? exponent2 : join(terms(exponent2).slice(0, -1));
       value = times(collapse2(second2, add(head, high)), omegaPower(finite));
     }
+    const n = j + 1 === xs.length && repeated(xs[j], true);
+    if (n && !isOmega(n)) {
+      value = isZero(value) ? multiple(collapse2(second2, head), BigInt(n.value) - 1n) : multiple(value, BigInt(n.value));
+      j++;
+    }
     const rest2 = scalar(parameters(join(xs.slice(j))));
     return collapse2(Omega, collapse2(alpha, add(head, value, rest2)));
+  }
+  function sameEndpoint(head, value) {
+    if (same(head, value)) return true;
+    const left = [];
+    let parts2 = terms(value);
+    while (parts2.at(-1)?.kind === "power") {
+      left.push(join(parts2.slice(0, -1)));
+      parts2 = terms(parts2.at(-1).exponent);
+    }
+    const last2 = parts2.at(-1);
+    if (!left.length || last2?.kind !== "projection" || !same(last2.subscript, last2.argument)) return false;
+    const bound = last2.subscript;
+    if (bound.kind !== "point" || bound.level !== 1 || !movable(anchor(bound) ?? zero)) return false;
+    let folded = add(join(parts2.slice(0, -1)), bound);
+    while (left.length) folded = add(left.pop(), omegaPower(folded));
+    return same(head, folded);
   }
   function readReturn(x, read, readPowers, readRest) {
     const body2 = alphaBody(x);
@@ -4441,25 +5225,27 @@ var BMSProjection = (() => {
     }
     if (!returned && endsAtAlpha(last(prefix)) && readHead(unit(a[i - 1]))) {
       const path = spine(prefix), leaf = path.at(-1);
-      if (at2(leaf.point, second2)) {
-        const start2 = enclose(path, sum([leaf.before, apply(self, apply(nextSelf2))]), 0, path.length - 2);
+      if (leaf.point.level === 2 && leaf.point.index.kind === "number" && !isOne(leaf.point.index)) {
+        const owner = point(2, predecessor(leaf.point.index));
+        const marker = after(owner, 1);
+        const end = apply(marker, apply(after(marker, 1)));
+        const start2 = enclose(path, sum([leaf.before, end]), 0, path.length - 2);
         const value = prefixValue(start2);
-        if (value && same(head, value)) prefix = start2;
+        if (value && sameEndpoint(head, value)) prefix = start2;
       }
     }
     const closes = endsAtAlpha(last(prefix));
     let digits2 = zero;
     if (returned) {
       const e = add(difference(start, base2.argument), difference(base2, log(t)));
-      const power3 = closes ? difference(one, e) : e;
-      if (isZero(power3) && (!closes || coefficient(a[i]) > 1n)) {
-        if (i + 1 !== a.length) return;
-        const limit = root(sum([prefix, apply(alpha)]));
-        return parameters(iterate(limit, natural(coefficient(a[i]) + 1n)));
-      }
-      if (coefficient(a[i]) !== 1n) return;
-      digits2 = readDigits(e, closes, readPowers);
+      const empty2 = !closes && isZero(e);
+      if (!empty2) digits2 = readDigits(e, closes, readPowers);
       if (!digits2) return;
+      if (empty2 || coefficient(a[i]) > 1n) {
+        if (i + 1 !== a.length) return;
+        const limit = root(sum([prefix, digits2, apply(alpha)]));
+        return parameters(iterate(limit, natural(coefficient(a[i]) + BigInt(empty2))));
+      }
       i++;
     } else if (closes) return;
     const outer = readRest(join(a.slice(i)));
@@ -5038,7 +5824,7 @@ var BMSProjection = (() => {
   }
 
   // ../src/Version.mjs
-  var version = "4.1.0";
+  var version = "4.2.0";
 
   // Translator.mjs
   function compare4(a, b) {
