@@ -1,4 +1,4 @@
-// 有限阶投影 v4.2.0，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
+// 有限阶投影 v4.2.1，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
 (() => {
   // src/Ordinal.mjs
   var number = (value) => ({ kind: "number", value });
@@ -1374,8 +1374,12 @@
     }
     function product2() {
       let x = exponent2();
-      while (accept("·") || i < s.length && "ψΩαβγδωDΠIOM".includes(s[i])) x = productOf(x, exponent2());
-      return x;
+      let factors;
+      while (accept("·") || i < s.length && "ψΩαβγδωDΠIOM".includes(s[i])) {
+        if (operations?.product) (factors ??= [x]).push(exponent2());
+        else x = productOf(x, exponent2());
+      }
+      return factors ? operations.product(factors) : x;
     }
     function sum3() {
       const xs = [product2()];
@@ -3026,8 +3030,91 @@
     if (copies) prefix.push(natural(copies));
     return join([call(second2, join(prefix)), ...outer.slice(1)]);
   }
+  var firstUnit = (x) => unit(terms(x)[0]);
+  function splitMonomial(x, lift2) {
+    if (x.kind !== "projection") return [base(x), exponent(x)];
+    const a = terms(x.argument);
+    let k = a.length;
+    while (k) {
+      const u = unit(a[k - 1]);
+      const order = u === lift2?.slot ? compare(lift2.replacement, x.subscript) : compare3(u, x.subscript);
+      if (order >= 0) break;
+      k--;
+    }
+    if (k === a.length) return [x, zero];
+    return [call(x.subscript, join(a.slice(0, k))), join(a.slice(k))];
+  }
+  function removeFirst(parts2) {
+    const n = coefficient(parts2[0]);
+    return n === 1n ? join(parts2.slice(1)) : join([multiple(unit(parts2[0]), n - 1n), ...parts2.slice(1)]);
+  }
+  function countableReturn(t) {
+    if (t.kind !== "projection" || !same(t.subscript, Omega)) return false;
+    const p = t.argument;
+    return p.kind === "projection" && p.subscript.level === 1 && same(origin(p.subscript), Omega) && p.argument.kind === "sum" && isOne(p.argument.terms.at(-1));
+  }
+  function coversReturn(t) {
+    if (t.kind !== "projection" || !same(t.subscript, edge2)) return false;
+    const todo = [];
+    for (const term of terms(t.argument)) {
+      const p = unit(term);
+      if (p.kind === "projection" && p.subscript.level > edge2.level) todo.push(p);
+    }
+    while (todo.length) {
+      const p = todo.pop(), parts2 = [p.argument];
+      while (parts2.length) for (const term of terms(parts2.pop())) {
+        const q = unit(term);
+        if (q.kind === "factor") parts2.push(q.exponent);
+        if (q.kind !== "projection") continue;
+        if (p.subscript.level === edge2.level && q.subscript.level > edge2.level && terms(q.argument).some((u) => unit(u).kind === "projection")) return true;
+        todo.push(q);
+      }
+    }
+    return false;
+  }
+  function powerHead(t, lift2) {
+    const raised = t.kind === "factor" && isOne(t.base);
+    const x = raised ? firstUnit(t.exponent) : t;
+    const [head, rest2] = splitMonomial(x, lift2);
+    const scope2 = countableReturn(head) ? Omega : coversReturn(x) ? edge2 : void 0;
+    if (!raised) return [head, rest2, scope2];
+    if (scope2 || isOne(head)) return [one, t.exponent, scope2];
+    return [head, isZero(rest2) ? removeFirst(terms(t.exponent)) : t.exponent];
+  }
+  function factorParts(x, lift2) {
+    const parts2 = [], items = terms(x.exponent);
+    let start = isOne(x.base) ? void 0 : x.base;
+    if (start && same(start, edge2) && coversReturn(x.exponent))
+      return [call(after(edge2, 1), x.exponent)];
+    for (let i = 0; i < items.length; i++) {
+      const t = unit(items[i]), n = coefficient(items[i]);
+      const [head, tail2, scope2] = powerHead(t, lift2);
+      if (scope2 || isOne(head)) {
+        if (start) parts2.push(start);
+        if (parts2.length) parts2.push("·");
+        if (scope2) {
+          parts2.push(call(scope2, items[i]));
+          start = void 0;
+          continue;
+        }
+        const small = i ? join(items.slice(i)) : x.exponent;
+        if (isOne(small)) parts2.push("ω");
+        else parts2.push("ω^{", small, "}");
+        break;
+      }
+      const entry = t.kind === "factor" && isOne(t.base) && !isZero(tail2);
+      const merge = start && !entry && head.kind === "point" && same(start, head);
+      if (start && !merge) parts2.push(start);
+      start = void 0;
+      if (parts2.length) parts2.push("·");
+      parts2.push(head);
+      const e = isZero(tail2) ? natural(n + BigInt(!!merge)) : multiple(power2(tail2), n);
+      if (!isOne(e)) parts2.push("^{", e, "}");
+    }
+    return parts2;
+  }
   function explicit(value, slot, replacement) {
-    const out = [], todo = [value];
+    const out = [], todo = [value], lift2 = slot && { slot, replacement };
     while (todo.length) {
       const x = todo.pop();
       if (x === slot) out.push(print(replacement));
@@ -3042,12 +3129,8 @@
         out.push(same(x.subscript, Omega) ? "ψ(" : "ψ_{" + print(x.subscript) + "}(");
         todo.push(")", initialSuccessor(x.subscript, x.argument, false));
       } else if (x.kind === "factor") {
-        if (!isOne(x.base)) out.push(print(x.base), "·");
-        if (isOne(x.exponent)) out.push("ω");
-        else {
-          out.push("ω^{");
-          todo.push("}", x.exponent);
-        }
+        const parts2 = factorParts(x, lift2);
+        for (let i = parts2.length - 1; i >= 0; i--) todo.push(parts2[i]);
       } else out.push(print(x));
     }
     return out.join("");
@@ -3055,21 +3138,92 @@
   function invalid2() {
     throw new SyntaxError("此式需要先展开投影简写");
   }
-  var literalOps = (leaf) => ({
-    sum: (xs) => sum2(xs.map((x) => leaf(plain(x)))),
-    project: (s, a) => call(s, initialSuccessor(s, leaf(plain(a)), true)),
-    power: (b, e) => isOmega(b) ? power2(leaf(plain(e))) : invalid2(),
-    times: (a, b) => {
-      if (b.kind === "number") return multiple(unit(leaf(plain(a))), coefficient(a) * BigInt(b.value));
-      if (a.kind !== "point") return invalid2();
-      if (isOmega(b)) return factor(a, one);
-      if (b.kind === "factor" && isOne(b.base)) return factor(a, b.exponent);
-      return invalid2();
+  function logarithm(t, state) {
+    if (isOne(t)) return zero;
+    if (t.kind === "factor") return isOne(t.base) ? t.exponent : sum2([t.base, t.exponent]);
+    if (t.kind === "point") return t;
+    if (t.kind === "projection") {
+      if (same(t.subscript, edge2) && coversReturn(unit(t.argument))) return t.argument;
+      const [head, tail2] = splitMonomial(t, state);
+      return isOne(head) ? tail2 : sum2([head, tail2]);
     }
+    invalid2();
+  }
+  function readPower(b, e, state) {
+    if (isOmega(b)) return power2(e);
+    if (b.kind !== "point" && b.kind !== "projection") invalid2();
+    if (b.kind === "projection" && !isZero(splitMonomial(b, state)[1])) invalid2();
+    state.merged = true;
+    const log2 = logarithm(unit(e), state);
+    const term = isZero(log2) ? b : b.kind === "point" ? factor(b, log2) : call(b.subscript, sum2([b.argument, log2]));
+    return power2(multiple(term, coefficient(e)));
+  }
+  function restorePower(t, state) {
+    const x = unit(t), n = coefficient(t);
+    if (isOne(base(x)) || x.kind === "point" && !same(x, D2)) return t;
+    state.merged = true;
+    const [head, tail2] = splitMonomial(x, state);
+    const log2 = !isZero(tail2) && compare3(firstUnit(tail2), head) > 0 ? tail2 : sum2([head, tail2]);
+    return multiple(power2(log2), n);
+  }
+  function readProduct(s, t, state) {
+    const x = unit(t);
+    if (x.kind === "projection" && same(s, second2) && same(x.subscript, after(edge2, 1)) && coversReturn(x.argument)) {
+      state.merged = true;
+      return multiple(factor(edge2, x.argument), coefficient(t));
+    }
+    if (x.kind !== "factor" || !isOne(x.base)) return t;
+    const a = terms(x.exponent), h = unit(a[0]), b = base(h);
+    if (b.kind !== "point" || !regular2(b)) return t;
+    if (same(b, D2)) {
+      if (!same(s, alpha)) return t;
+      if (h !== b) invalid2();
+    }
+    const e = h === b ? removeFirst(a) : x.exponent;
+    return multiple(factor(b, e), coefficient(t));
+  }
+  function readArgument(s, a, state) {
+    const xs = terms(a).map((t) => readProduct(s, t, state));
+    const h = xs[0];
+    if (h && same(s, alpha)) {
+      if (h.kind === "factor" && same(h.base, D2)) {
+        xs[0] = factor(D2, sum2(terms(h.exponent).map((t) => restorePower(t, state))));
+      } else if (h.kind === "projection" && (same(h.subscript, self) || same(h.subscript, second2))) {
+        const b = same(h.subscript, self) ? self : edge2;
+        const inner = terms(h.argument).map((t) => {
+          const x = unit(t);
+          if (x.kind === "projection" ? same(x.subscript, edge2) : same(base(x), b)) return t;
+          return restorePower(t, state);
+        });
+        xs[0] = call(h.subscript, sum2(inner));
+      }
+    }
+    return initialSuccessor(s, join(xs), true);
+  }
+  function productValue(xs, leaf, state) {
+    let k = xs.length, n = 1n;
+    while (k > 1 && xs[k - 1].kind === "number") n *= BigInt(xs[--k].value);
+    const [a, b] = xs;
+    let x;
+    if (k === 1) x = leaf(plain(a));
+    else if (k === 2 && a.kind === "point" && isOmega(b)) x = factor(a, one);
+    else if (k === 2 && a.kind === "point" && b.kind === "factor" && isOne(b.base)) x = factor(a, b.exponent);
+    else {
+      state.merged = true;
+      const logs = [];
+      for (let i = 0; i < k; i++) logs.push(logarithm(leaf(plain(xs[i])), state));
+      x = power2(sum2(logs));
+    }
+    return n === 1n ? x : multiple(unit(x), coefficient(x) * n);
+  }
+  var literalOps = (leaf, state) => ({
+    sum: (xs) => sum2(xs.map((x) => leaf(plain(x)))),
+    project: (s, a) => call(s, readArgument(s, leaf(plain(a)), state)),
+    power: (b, e) => readPower(leaf(b), leaf(plain(e)), state),
+    product: (xs) => productValue(xs, leaf, state)
   });
-  var ops = literalOps((x) => x);
-  function readExplicit(input, leaf) {
-    return plain(parse(input, leaf ? literalOps(leaf) : ops));
+  function readExplicit(input, leaf = (x) => x, state = {}) {
+    return plain(parse(input, literalOps(leaf, state)));
   }
 
   // src/Arguments.mjs
@@ -3313,7 +3467,7 @@
     return fundamental2(limit, index, variant);
   }
   function readLifted(x, read) {
-    const product2 = readProduct(x, read);
+    const product2 = readProduct2(x, read);
     if (product2) return product2;
     const closed2 = replaceIndex(x, Omega, true, true);
     if (closed2) {
@@ -3379,14 +3533,15 @@
       }
     }
   }
-  function readLiftedFull(text, writtenOut2) {
+  function readLiftedFull(text, writtenOut2, reading = {}) {
     let slot, index;
     const v = readExplicit(text, (x) => {
       if (x.kind !== "point" || x.level !== 1 || !(isOmega(x.index) || x.index.kind === "number" && !isOne(x.index))) return x;
       if (slot) return x;
       index = x.index;
-      return slot = call(lower, zero);
-    });
+      reading.replacement = x;
+      return reading.slot = slot = call(lower, zero);
+    }, reading);
     if (slot && writtenOut2(v) && slot === liftedLeaf(v)) return liftedValue(v, index);
     if (!slot) return v;
   }
@@ -3440,7 +3595,7 @@
     else if (point2(arg, alpha) && isZero(arg.argument)) y = collapse2(alpha, add(b.argument, times(D2, omega)));
     if (y) return collapse2(Omega, y);
   }
-  function readProduct(x, read) {
+  function readProduct2(x, read) {
     if (!principal2(x, Omega)) return;
     const y = x.argument, b = baseOf(y);
     if (!principal2(b, alpha)) return;
@@ -5487,23 +5642,41 @@
     }
     return true;
   }
-  function readFull(text) {
+  function readFull(text, reading = {}) {
     try {
-      const v = readLiftedFull(text, writtenOut);
+      const v = readLiftedFull(text, writtenOut, reading);
       if (!v) return;
       const d = diagonal3(v);
       if (d) return d;
-      if (writtenOut(v)) return v;
+      if (!writtenOut(v)) return;
+      if (reading.merged) {
+        if (reading.replacement?.index.kind === "number") {
+          try {
+            const other = readShort(text), t2 = fromParameters(other);
+            if (!compare3(parameters(t2), other)) {
+              reading.term = t2;
+              return other;
+            }
+          } catch (e) {
+            if (!(e instanceof SyntaxError || e instanceof RangeError || e instanceof TypeError)) throw e;
+          }
+        }
+        const t = fromParameters(v);
+        if (compare3(parameters(t), v)) return;
+        reading.term = t;
+      }
+      return v;
     } catch (e) {
       if (!(e instanceof SyntaxError || e instanceof RangeError || e instanceof TypeError)) throw e;
     }
   }
   var parseBound = (text) => parse(text, { project: scopedProject });
-  function readValue(text) {
-    const full = readFull(text);
-    if (full) return full;
+  function readShort(text) {
     const x = parseBound(text);
     return x === upper ? x : terms2(x, principal3);
+  }
+  function readValue(text, reading) {
+    return readFull(text, reading) ?? readShort(text);
   }
 
   // src/Surface.mjs
@@ -5604,7 +5777,9 @@
   function readInput(input, asValue) {
     let value;
     if (typeof input === "string") try {
-      value = readValue(input);
+      const reading = {};
+      value = readValue(input, reading);
+      if (reading.term) return asValue ? value : reading.term;
       const t = fromParameters(value);
       if (!compare3(parameters(t), value)) return asValue ? value : t;
     } catch (e) {
@@ -5783,7 +5958,7 @@
   }
 
   // src/Version.mjs
-  var version = "4.2.0";
+  var version = "4.2.1";
 
   // src/Projection.mjs
   register_notation({

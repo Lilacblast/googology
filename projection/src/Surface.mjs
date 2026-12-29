@@ -120,7 +120,9 @@ function readNotation(input,context) {
 function readInput(input,asValue) {
     let value;
     if(typeof input==='string')try {
-        value=readValue(input);
+        const reading={};
+        value=readValue(input,reading);
+        if(reading.term)return asValue ? value : reading.term;
         const t=fromParameters(value);
         if(!compareValues(parameters(t),value))return asValue ? value : t;
     } catch(e) {

@@ -1,5 +1,6 @@
 import * as O from './Ordinal.mjs';
 import * as P from './Parameters.mjs';
+import {parameters,fromParameters} from './Arguments.mjs';
 import * as Formula from './Formula.mjs';
 import {expandIndices} from './Lower.mjs';
 import {secondArgument} from './Higher.mjs';
@@ -334,13 +335,34 @@ function writtenOut(x) {
     return true;
 }
 
-export function readFull(text) {
+export function readFull(text,reading={}) {
     try {
-        const v=readLiftedFull(text,writtenOut);
+        const v=readLiftedFull(text,writtenOut,reading);
         if(!v)return;
         const d=diagonal(v);
         if(d)return d;
-        if(writtenOut(v))return v;
+        if(!writtenOut(v))return;
+        // A short expression can use the same product with a different
+        // scope. Accept a merged full form only if its bindings close.
+        if(reading.merged) {
+            // A finite Ω in a compact product can be an ordinary index.
+            // Retain that reading when it already closes in this scope.
+            if(reading.replacement?.index.kind==='number') {
+                try {
+                    const other=readShort(text),t=fromParameters(other);
+                    if(!P.compare(parameters(t),other)) {
+                        reading.term=t;
+                        return other;
+                    }
+                } catch(e) {
+                    if(!(e instanceof SyntaxError || e instanceof RangeError || e instanceof TypeError))throw e;
+                }
+            }
+            const t=fromParameters(v);
+            if(P.compare(parameters(t),v))return;
+            reading.term=t;
+        }
+        return v;
     } catch(e) {
         if(!(e instanceof SyntaxError || e instanceof RangeError || e instanceof TypeError))throw e;
     }
@@ -348,9 +370,11 @@ export function readFull(text) {
 
 export const parseBound=text=>Formula.parse(text,{project:scopedProject});
 
-export function readValue(text) {
-    const full=readFull(text);
-    if(full)return full;
+function readShort(text) {
     const x=parseBound(text);
     return x===O.upper ? x : terms(x,principal);
+}
+
+export function readValue(text,reading) {
+    return readFull(text,reading) ?? readShort(text);
 }

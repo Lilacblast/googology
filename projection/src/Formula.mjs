@@ -131,8 +131,12 @@ export function parse(input,operations) {
     }
     function product() {
         let x=exponent();
-        while (accept('·') || (i<s.length && 'ψΩαβγδωDΠIOM'.includes(s[i]))) x=productOf(x,exponent());
-        return x;
+        let factors;
+        while (accept('·') || (i<s.length && 'ψΩαβγδωDΠIOM'.includes(s[i]))) {
+            if (operations?.product) (factors??=[x]).push(exponent());
+            else x=productOf(x,exponent());
+        }
+        return factors ? operations.product(factors) : x;
     }
     function sum() {
         const xs=[product()];

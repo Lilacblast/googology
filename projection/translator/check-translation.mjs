@@ -117,13 +117,30 @@ for(const m of ['0 1111','0 111 221 211','0 111 221 211 311','0 111 221 211 321'
     self.onmessage({data:{input:reply.projection,from:'projection'}});
     assert.equal(reply.bms,m);
 }
+function checkPowers(text) {
+    if(!text.includes('ω^{'))return;
+    oldParse(text,{power:(b,e)=>{
+        const x=O.power(b,e);
+        if(O.isOmega(b) && !O.isZero(e))assert.ok(O.isOmega(O.baseOf(x)),text);
+        return x;
+    }});
+}
 function checkText(api,m) {
     const text=api.toProjection(m),v=parameters(Q.fromBMS(m)),full=P.explicit(v);
+    checkPowers(text);
+    checkPowers(full);
     assert.equal(api.toBMS(text),m);
     assert.equal(api.toBMS(full),m);
     assert.equal(P.compare(readValue(text),v),0,text);
     assert.equal(api.compareProjection(text,full),0,text);
     return text;
+}
+{
+    const n=90071992547409931234567890n;
+    const before='ψ(ψ_{α}(ψ_{Ω_{α+2}}(Ω_{α+2}·ω^{Ω_{α+2}·'+n+'}+1)))';
+    const after='ψ(ψ_{α}(ψ_{Ω_{α+2}}(Ω_{α+2}^{'+(n+1n)+'}+1)))';
+    assert.equal(P.explicit(P.readExplicit(before)),after);
+    assert.equal(P.compare(P.readExplicit(before),P.readExplicit(after)),0);
 }
 for(const api of [Q,bundled]) {
     assert.equal(api.version,version);
@@ -522,12 +539,45 @@ for(const api of [Q,bundled]) {
             assert.deepEqual(api.toColumns(step),BM4[fn](api.parseMatrix(m),i));
         }
     }
+    const alternating='ψ_{Ω_{α_{2}+1}}(Ω_{α_{2}+1}+ψ_{α_{2}}(Ω_{α_{2}+1}·ω+ψ_{α_{3}}(Ω_{α_{3}+1}+ψ_{Ω_{α_{2}+2}}(Ω_{α_{2}+2}+ψ_{α_{3}}(Ω_{α_{3}+1}·ω+ψ_{α_{4}}(Ω_{α_{4}+1}))))))';
+    for(const [path,body] of [
+        ['22 3 41 52 5 4','ψ_{Ω_{α+2}}(Ω_{α+2}·ω^{ψ(ψ_{Ω_{2}}(ψ_{Ω_{3}}(0)+1)+1)})'],
+        ['221 321 32 411 52 631 741','ψ_{α_{2}}(Ω_{α_{2}+1}·ω^{Ω_{α_{2}+1}+ψ_{Ω_{α_{2}+1}}(Ω_{α_{2}+1}+ψ_{α}(ψ_{Ω_{α+2}}(Ω_{α+2}·ω^{ψ_{α_{2}}(Ω_{α_{2}+1}·ω+ψ_{α_{3}}(Ω_{α_{3}+1}))})))}+1)'],
+        ['221 32 431 541 64 751 861','ψ_{α_{2}}(Ω_{α_{2}+1}·ω^{'+alternating+'}+1)'],
+        ['221 321 42 531 641 74 851 961','ψ_{α_{2}}(Ω_{α_{2}+1}·ω^{Ω_{α_{2}+1}·ω^{'+alternating+'}}+1)'],
+        ['221 321 42 531 641 74 851 961 411 52','ψ_{α_{2}}(Ω_{α_{2}+1}·ω^{Ω_{α_{2}+1}·ω^{'+alternating+'+D·ω^{ψ_{Ω_{α+2}}(Ω_{α+2})}}}+1)'],
+        ['22 32','ψ_{Ω_{α+2}}(Ω_{α+2}·ω^{Ω_{α+2}}+1)'],
+        ['22 32 32','ψ_{Ω_{α+2}}(Ω_{α+2}·ω^{Ω_{α+2}·2}+1)'],
+        ['22 33 211 311','ψ_{Ω_{α+2}}(Ω_{α+2}·ω^{ψ_{Ω_{α+3}}(Ω_{α+3})}+ω^{D}+1)'],
+        ['22 211 31 31 111','ψ_{Ω_{α+2}}(Ω_{α+2}+ω^{Ω_{ω}·2})'],
+        ['22 3 41 52 5','ψ_{Ω_{α+2}}(Ω_{α+2}·ω^{ψ(ψ_{Ω_{2}}(ψ_{Ω_{3}}(0)+1))})'],
+        ['221 311 421 5','ψ_{α_{2}}(Ω_{α_{2}+1}·ω^{D·ω^{ψ_{α_{2}}(Ω_{α_{2}+1}+1)}}+1)']
+    ]) {
+        const m='0 111 '+path,prior=insideAlpha(body),now=checkText(api,m);
+        assert.equal(api.toBMS(prior),m);
+        assert.equal(api.compareProjection(prior,now),0);
+        assert.equal(oldCompare(oldParse(prior),oldParse(now)),0,m);
+    }
+    checkText(api,'0 111 221 11 2 311 421');
     for(const [path,argument] of [
         ['22 211','α_{2}·ω'],
         ['22 211 311','α_{2}·D·ω'],
         ['22 311','ψ_{α_{2}}(α_{2}·D)·ω'],
         ['22 211 32 311','α_{2}^{D}·ω'],
-        ['22 33 211 311','ψ_{Ω_{α+2}}(Ω_{α+2}·ω^{ψ_{Ω_{α+3}}(Ω_{α+3})}+ω^{D}+1)'],
+        ['211 311 3','D^{ω}'],
+        ['211 311 3 211','D^{ω}·ω'],
+        ['22 32','ψ_{Ω_{α+2}}(Ω_{α+2}^{2}+1)'],
+        ['22 32 32','ψ_{Ω_{α+2}}(Ω_{α+2}^{3}+1)'],
+        ['22 311 22','ψ_{Ω_{α+2}}(Ω_{α+2}·D+Ω_{α+2}+1)'],
+        ['22 211 31 31 111','ψ_{Ω_{α+2}}(Ω_{α+2}+Ω_{ω}^{2})'],
+        ['22 211 31 41 111','ψ_{Ω_{α+2}}(Ω_{α+2}+ψ_{Ω_{2}}(Ω_{ω}))'],
+        ['22 31 42 31 42','ψ_{Ω_{α+2}}(Ω_{α+2}·ψ_{Ω_{2}}(Ω_{2})^{2})'],
+        ['22 31 42 42','ψ_{Ω_{α+2}}(Ω_{α+2}·ψ_{Ω_{2}}(Ω_{2}·2))'],
+        ['22 33 211 311','ψ_{Ω_{α+2}}(Ω_{α+2}·ψ_{Ω_{α+3}}(Ω_{α+3})+D+1)'],
+        ['221 33 33','ψ_{α_{2}}(Ω_{α_{2}+1}·ψ_{Ω_{α_{2}+2}}(Ω_{α_{2}+2})^{2})'],
+        ['221 311 421 5','ψ_{α_{2}}(Ω_{α_{2}+1}·D^{ψ_{α_{2}}(Ω_{α_{2}+1})^{ω}}+1)'],
+        ['221 32 3 22','ψ_{α_{2}}(Ω_{α_{2}+1}·ψ_{Ω_{α_{2}+1}}(Ω_{α_{2}+1}+1)+ψ_{Ω_{α_{2}+1}}(Ω_{α_{2}+1})+1)'],
+        ['221 32 4 22','ψ_{α_{2}}(Ω_{α_{2}+1}·ψ_{Ω_{α_{2}+1}}(Ω_{α_{2}+1})^{ω}+ψ_{Ω_{α_{2}+1}}(Ω_{α_{2}+1})+1)'],
         ['221','Ω_{α+2}·ω'],
         ['221 32','I_{α+1}'],
         ['221 32 211','ψ_{α_{2}}(Ω_{α_{2}+1}·α_{2})·ω'],
@@ -748,6 +798,7 @@ function verify(trees,ordered,kind) {
             } else {
                 assert.equal(Q.compare(parseLiteral(literal(x)),x),0);
                 const s=Q.print(x);
+                checkPowers(s);
                 const v=readValue(s);
                 assert.equal(P.compare(v,parameters(x)),0,s);
                 if(ordered && previousValue)assert.equal(P.compare(previousValue,v),-1,s);

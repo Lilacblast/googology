@@ -145,15 +145,16 @@ export function liftedLeaf(value) {
     }
 }
 
-export function readLiftedFull(text,writtenOut) {
+export function readLiftedFull(text,writtenOut,reading={}) {
     let slot,index;
     const v=P.readExplicit(text,x=>{
         if(x.kind!=='point' || x.level!==1 ||
            !(O.isOmega(x.index) || x.index.kind==='number' && !O.isOne(x.index)))return x;
         if(slot)return x;
         index=x.index;
-        return slot=P.call(lower,O.zero);
-    });
+        reading.replacement=x;
+        return reading.slot=slot=P.call(lower,O.zero);
+    },reading);
     if(slot && writtenOut(v) && slot===liftedLeaf(v))return liftedValue(v,index);
     if(!slot)return v;
 }
