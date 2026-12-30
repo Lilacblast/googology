@@ -1,6 +1,6 @@
 # BMS 与投影互译 v4.4.0
 
-直接打开 [BMS_projection.html](BMS_projection.html)。在左侧输入，点击双向箭头可把结果送回输入框。可复制投影纯文本、LaTeX、BMS 简写或完整矩阵。页面自带计算代码，离线可用。导入 ne-rewritten 展开投影请用独立的 [Projection.import.js](../Projection.import.js)。
+[在线使用互译器](https://lilacblast.github.io/googology/projection/)，或下载 [BMS_projection.html](BMS_projection.html) 离线打开。在左侧输入，点击双向箭头可把结果送回输入框。可复制投影纯文本、LaTeX、BMS 简写或完整矩阵。页面自带计算代码，离线可用。导入 ne-rewritten 展开投影请用独立的 [Projection.import.js](../Projection.import.js)。
 
 范围从空矩阵到 `0 1111`，包括两端。上界对应 `ψ(ω-P)`。对每一个合法输入，投影式以下的标准项与输入以下的标准矩阵保序一一对应。见[实际输出的逐点证明](../proof/转换正确性.md)和[三种基本列的同构证明](../proof/同构.md)。开式算术、化简的读法和展开例子见[投影说明](../README.md)。
 
