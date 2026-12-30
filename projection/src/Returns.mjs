@@ -20,7 +20,7 @@ function replaceIndex(x,replacement,read,closing=false) {
         }
         // An additive return binds its own Ω. Inside a right factor the
         // outer closing step can still reach the open occurrence.
-        if(closing && !inPower && principal(O.baseOf(v),P.second))return;
+        if(closing && !inPower && principal(v,P.second))return;
         if(v.kind==='sum') {trail.push(v);v=v.terms.at(-1);}
         else if(closing && v.kind==='multiple') {trail.push(v);v=O.unit(v);}
         else if(v.kind==='power') {inPower=true;trail.push(v);v=v.exponent;}
@@ -72,11 +72,14 @@ function iterate(limit,n,variant) {
 export function readLifted(x,read) {
     const product=readProduct(x,read);
     if(product)return product;
-    const closed=replaceIndex(x,O.Omega,true,true);
+    const outer=principal(x,O.Omega) && x.argument.kind==='power' && O.baseOf(x.argument);
+    const shift=outer && principal(outer,O.alpha) && O.difference(outer,O.log(x.argument));
+    const finite=shift?.kind==='number' ? shift : O.zero;
+    const closed=replaceIndex(O.isZero(finite) ? x : collapse(O.Omega,outer),O.Omega,true,true);
     if(closed) {
         const u=fromParameters(read(closed.value));
         if(highArgument(u) && openEnd(u.argument) && !point(last(u.argument.argument),lower))
-            return parameters(root(B.sum([u.argument.argument,O.one])));
+            return parameters(root(B.sum([u.argument.argument,O.successor(finite)])));
     }
     const cut=replaceIndex(x,O.Omega,true);
     if(!cut)return;
@@ -116,18 +119,28 @@ function repeated(x,inside=false) {
 export function liftedContext(term) {
     if(!point(term,O.Omega))return;
     const xs=O.terms(term.argument);
-    if(xs.length<2 || O.coefficient(xs.at(-1))!==1n)return;
-    const end=xs.at(-1);
+    if(xs.length<2)return;
+    const end=O.unit(xs.at(-1)),copies=O.coefficient(xs.at(-1));
+    if(copies>1n && (!point(end,O.alpha) || O.isZero(end.argument)))return;
     const n=repeated(end);
     if(!n && !point(end,O.alpha))return;
     const body=O.join(xs.slice(0,-1));
     if(!openEnd(body))return;
-    return {stem:B.apply(O.Omega,body),index:n,follow:n ? undefined : B.apply(O.Omega,end)};
+    return {stem:B.apply(O.Omega,body),index:n,follow:n ? undefined : B.apply(O.Omega,end),copies};
 }
 
-export function writeLifted(original,index,follow) {
+export function writeLifted(original,index,follow,copies=1n) {
     if(index)return replaceIndex(original,O.point(1,index),false)?.value;
-    if(principal(follow,O.Omega))return replaceIndex(original,follow.argument,false)?.value;
+    if(!principal(follow,O.Omega))return;
+    if(!principal(original,O.Omega) || copies===1n && O.coefficient(original.argument)===1n)
+        return replaceIndex(original,follow.argument,false)?.value;
+    // A repeated left factor multiplies the complete product. Further
+    // copies of the right factor survive as separate summands.
+    const lead=O.unit(original.argument);
+    const joined=replaceIndex(lead,follow.argument,false)?.value;
+    if(!joined)return;
+    const value=O.add(O.multiple(joined,O.coefficient(original.argument)),O.multiple(follow.argument,copies-1n));
+    return collapse(O.Omega,value);
 }
 
 // Find the leaf itself rather than the last printed token. The enclosing
@@ -196,9 +209,13 @@ function writeProduct(term,render) {
     const body=O.isZero(finite) ? parts : parts.slice(0,-1);
     const part=body.at(-1),slot=O.unit(part);
     if(!point(slot,lower)) {
-        if(!O.isOne(finite) || !openEnd(B.apply(O.alpha,O.join(body))))return;
+        if(O.isZero(finite) || !openEnd(B.apply(O.alpha,O.join(body))))return;
         const stem=render(root(O.join(body)));
-        return replaceIndex(stem,O.alpha,false,true)?.value;
+        const closed=replaceIndex(stem,O.alpha,false,true)?.value;
+        if(!closed || O.isOne(finite))return closed;
+        if(principal(closed,O.Omega))
+            return collapse(O.Omega,O.times(closed.argument,O.omegaPower(O.predecessor(finite))));
+        return;
     }
     const copies=O.coefficient(part),arg=slot.argument;
     if(O.isZero(arg) && copies===1n && O.isZero(finite))return;
@@ -221,7 +238,7 @@ function writeProduct(term,render) {
 
 function readProduct(x,read) {
     if(!principal(x,O.Omega))return;
-    const y=x.argument,b=O.baseOf(y);
+    const y=O.unit(x.argument),b=O.baseOf(y);
     if(!principal(b,O.alpha))return;
     const exp=O.terms(O.log(y)),lead=exp[0];
     let stem=b,tail,follow;
@@ -241,8 +258,8 @@ function readProduct(x,read) {
     else if(O.same(y,O.power(b,O.Omega)))tail=B.apply(lower,B.apply(lower));
     else if(O.same(O.unit(lead),b)) {
         const n=O.coefficient(lead),end=exp[1];
-        if(exp.length===1 && n===2n) {
-            tail=B.apply(lower);
+        if(exp.length===1 && n>=2n) {
+            tail=O.multiple(B.apply(lower),n-1n);
             follow=b;
         } else if(exp.length===2 && n>1n && end.kind==='number')
             tail=B.sum([O.multiple(B.apply(lower),n-1n),end]);
@@ -254,7 +271,8 @@ function readProduct(x,read) {
             follow=end;
         }
     }
-    if(!tail)return;
+    const copies=O.coefficient(x.argument);
+    if(!tail || copies>1n && follow!==stem)return;
     const closed=O.project(O.Omega,stem);
     const cut=replaceIndex(closed,O.Omega,true);
     if(cut?.original.kind==='point' && O.isOmega(cut.original.index) &&
@@ -263,9 +281,11 @@ function readProduct(x,read) {
     if(!highArgument(start))return;
     const body=B.apply(O.alpha,B.sum([start.argument.argument,tail]));
     if(!follow)return parameters(B.apply(O.Omega,body));
-    const next=follow===stem ? start : fromParameters(read(O.project(O.Omega,follow)));
+    let next=follow===stem ? start : fromParameters(read(O.project(O.Omega,follow)));
+    if(point(next,O.Omega) && point(next.argument,O.alpha) && openEnd(next.argument) && replaceIndex(follow,O.Omega,true,true))
+        next=root(B.sum([next.argument.argument,O.one]));
     if(point(next,O.Omega) && point(next.argument,O.alpha) && B.compare(next.argument,body)<=0)
-        return parameters(B.apply(O.Omega,B.sum([body,next.argument])));
+        return parameters(B.apply(O.Omega,B.sum([O.multiple(body,copies),next.argument])));
 }
 
 function alphaBody(x) {
@@ -406,7 +426,7 @@ function factorValue(x,origin,scope,final=true) {
     const raised=raisedFactor(x,origin);
     if(raised)return raised;
     const s=B.name(x),arg=B.body(x);
-    let base=weight(s,origin);
+    let base=scope?.marker && at(s,scope.marker) ? O.boundary(origin,1) : weight(s,origin);
     if(scope?.current && !B.anchor(scope.current)) {
         if(at(s,scope.next)) {
             if(final && O.isZero(arg)) {
@@ -452,7 +472,7 @@ function readFactor(x,origin,scope) {
     const rise=readRise(x,origin);
     if(rise)return rise;
     const base=O.baseOf(x);
-    let s=source(base,origin);
+    let s=scope?.marker && O.same(base,O.boundary(origin,1)) ? scope.marker : source(base,origin);
     const local=scope?.current && !B.anchor(scope.current);
     if(O.same(base,O.alpha))s=local ? scope.next : lower;
     if(local) {
@@ -750,7 +770,7 @@ function indexFactor(x,origin,final,link,level) {
 // A terminal Ω_{α+2} is open one family above Ω₂. Inside the current
 // product it takes the current leading value. At the right edge the
 // next β summand supplies that value instead.
-const nextGamma=B.after(gamma,4),gammaEdge=O.boundary(gamma,3);
+const nextGamma=B.after(gamma,4);
 function stepWeight(s,from,to) {
     if(s.level>from.level+1 || !at(s,B.after(from,s.level)))return;
     return s.level===1 ? to : O.boundary(to,s.level-1);
@@ -763,45 +783,140 @@ function stepSource(x,from,to) {
     if(weight && O.same(x,weight))return s;
 }
 
-// The same successor can be read above its current family, or inside
-// a new enumeration of the next family. Only the former has a return.
-function higherArgument(parts) {
+// Move two adjacent families together. The local Ω is the *first*
+// successor of its owner, whose written subscript depends on the level.
+// Rebuild it from that owner instead of changing the level of Ω.
+function moveSeries(t,from,to) {
+    if(t.kind==='number')return t;
+    if(t.kind==='point') {
+        if(t.level!==from.level && t.level!==from.level-1)return;
+        // A finite translation moves the open interval above its owner.
+        // A reference to the owner itself retains its outer binding.
+        if(from.level===to.level) {
+            if(t.level!==from.level || t.index.kind!=='number' || O.compare(t.index,from.index)<=0)return;
+            return O.point(to.level,O.add(to.index,O.difference(from.index,t.index)));
+        }
+        const index=moveSeries(t.index,from,to);
+        if(index)return O.point(t.level-from.level+to.level,index);
+        return;
+    }
+    if(t.kind==='sum') {
+        const terms=t.terms.map(u=>moveSeries(u,from,to));
+        if(terms.every(Boolean))return O.join(terms);
+        return;
+    }
+    if(t.kind==='multiple') {
+        const unit=moveSeries(t.unit,from,to);
+        if(unit)return O.multiple(unit,O.coefficient(t));
+        return;
+    }
+    if(t.kind==='power') {
+        const exponent=moveSeries(t.exponent,from,to);
+        if(exponent)return O.omegaPower(exponent);
+        return;
+    }
+    if(t.kind!=='projected' && t.kind!=='projection')return;
+    const s=t.subscript;
+    let target;
+    if(t.kind==='projected' && s.level===1) {
+        const anchor=B.anchor(s);
+        if(!anchor)return;
+        const host=O.isOne(s.index.terms[1]) ? B.anchor(anchor) : anchor;
+        if(!host || !at(s,B.after(host,1)))return;
+        const owner=at(host,from) ? to : moveSeries(host,from,to);
+        if(owner)target=B.after(owner,1);
+    } else if(t.kind==='projected' && at(s,from))target=to;
+    else target=moveSeries(s,from,to);
+    if(!target)return;
+    const body=moveSeries(t.argument,from,to);
+    if(body)return t.kind==='projected' ? B.apply(target,body) : collapse(target,body);
+}
+
+// A change of family preserves the distinction between the return to
+// the next point and the return through the lower family. In particular
+// they have different coefficients even when the copied argument agrees.
+function higherArgument(parts,family=gamma) {
     const first=parts[0] && O.unit(parts[0]);
-    if(!first)return;
-    const s=first.subscript;
-    if(!s || s.level>gamma.level)return;
-    if(point(first,gamma)) {
+    if(!first?.subscript)return;
+    const s=first.subscript,level=family.level;
+    if(s.level>level) {
+        if(parts.length!==1 || O.coefficient(parts[0])!==1n || !at(s,O.first(level+1)))return;
+        const child=O.unit(first.argument);
+        if(O.isZero(first.argument) || point(child,s) && O.isZero(child.argument))
+            return O.point(level,O.omegaPower(O.natural(O.coefficient(first.argument)+1n)));
+        const body=higherArgument(exposed(first),s);
+        if(body)return collapse(s,body);
+        return;
+    }
+    if(B.comparePoints(s,family)<0)return;
+    const lower=moveSeries(O.join(parts),family,beta);
+    if(lower) {
+        const inner=O.terms(lower),result=betaBase(inner,undefined,true);
+        if(result && result.i===inner.length) {
+            const lifted=moveSeries(result.argument,beta,family);
+            if(lifted)return lifted;
+        }
+    }
+    // A single intermediate family can also be present between Ω and
+    // the preceding point. It has no counterpart in the two-family run.
+    const next=B.after(family,level);
+    if(point(first,family)) {
         const child=first.argument;
         if(!child.subscript || !O.isZero(child.argument))return;
-        const factor=stepWeight(child.subscript,beta,gamma);
+        const factor=stepWeight(child.subscript,O.first(level-1),family);
         if(!factor)return;
-        const end=parts[1];
-        if((child.subscript.level===1) ? parts.length!==2 || !O.isOne(end) : parts.length!==1)return;
+        if(child.subscript.level===1 ? parts.length!==2 || !O.isOne(parts[1]) : parts.length!==1)return;
         const exponent=O.add(O.multiple(factor,O.coefficient(parts[0])),
-            child.subscript.level===4 ? O.one : O.zero);
-        return O.times(gammaEdge,O.omegaPower(exponent));
+            child.subscript.level===level ? O.one : O.zero);
+        return O.times(O.boundary(family,level-1),O.omegaPower(exponent));
     }
-    const factor=stepWeight(s,gamma,nextGamma);
+    const factor=stepWeight(s,family,next);
     if(!factor || parts.length!==1 || first.argument.kind!=='number')return;
-    if(s.level===4 && O.isZero(first.argument))
-        return O.add(factor,O.times(collapse(nextGamma,factor),O.omega));
+    if(s.level===level && O.isZero(first.argument))
+        return O.add(factor,O.times(collapse(next,factor),O.omega));
     return O.multiple(O.times(factor,O.omegaPower(first.argument)),O.coefficient(parts[0]));
 }
-function readHigherArgument(a) {
+function readSeriesPoint(x) {
+    const family=O.first(x.level+1);
+    const lower=moveSeries(x,family,beta);
+    if(!lower)return;
+    const inner=readBeta(lower,lower);
+    if(inner && point(inner,beta))return moveSeries(inner,beta,family);
+}
+
+function readHigherArgument(a,family=gamma) {
     const parts=O.terms(a),first=parts[0];
     if(!first)return;
-    const base=O.baseOf(O.unit(first));
-    if(O.same(base,gammaEdge)) {
+    const level=family.level;
+    if(a.kind==='projection' && a.subscript.level===level+1 && O.isOne(a.subscript.index)) {
+        const inner=readHigherArgument(a.argument,a.subscript);
+        if(inner)return B.apply(a.subscript,inner);
+        return;
+    }
+    if(a.kind==='point' && a.level===level && O.compare(a.index,O.omega)>=0) {
+        const child=readSeriesPoint(a);
+        if(child)return child;
+    }
+    const lower=moveSeries(a,family,beta);
+    if(lower) {
+        const value=collapse(beta,lower),result=readBeta(value,value);
+        if(result && point(result,beta)) {
+            const lifted=moveSeries(result.argument,beta,family);
+            if(lifted)return lifted;
+        }
+    }
+    const base=O.baseOf(O.unit(first)),next=B.after(family,level);
+    if(O.same(base,O.boundary(family,level-1))) {
         if(parts.length!==1 || O.coefficient(first)!==1n)return;
         const power=O.terms(O.difference(base,O.log(first)));
-        const s=power[0] && stepSource(O.unit(power[0]),beta,gamma);
-        if(!s || (s.level===4 ? power.length!==2 || !O.isOne(power[1]) : power.length!==1))return;
-        const more=O.multiple(B.apply(gamma,B.apply(s)),O.coefficient(power[0]));
+        const s=power[0] && stepSource(O.unit(power[0]),O.first(level-1),family);
+        if(!s || (s.level===level ? power.length!==2 || !O.isOne(power[1]) : power.length!==1))return;
+        const more=O.multiple(B.apply(family,B.apply(s)),O.coefficient(power[0]));
         return s.level===1 ? B.sum([more,O.one]) : more;
     }
-    const s=stepSource(base,gamma,nextGamma);
+    const s=stepSource(base,family,next);
     if(!s)return;
-    if(parts.length===2 && s.level===4 && O.same(a,O.add(base,O.times(collapse(nextGamma,base),O.omega))))
+    if(parts.length===2 && s.level===level && O.same(a,O.add(base,O.times(collapse(next,base),O.omega))))
         return B.apply(s);
     const shift=O.difference(base,O.log(first));
     if(parts.length===1 && shift.kind==='number')return O.multiple(B.apply(s,shift),O.coefficient(first));
@@ -978,6 +1093,34 @@ function restoreSeries(high,child) {
     return B.enclose(path,B.sum([last.before,B.apply(s,body)]),0,path.length-2);
 }
 
+// Two occurrences below the same point add there. Re-entering that
+// point gives a projected summand, including when its body has changed.
+function finiteSeries(parts,owner,final) {
+    const upper=B.after(owner,owner.level);
+    const first=O.unit(parts[0]);
+    if(point(first,upper)) {
+        const out=[],bound=B.after(upper,upper.level);
+        for(const part of parts) {
+            const child=O.unit(part);
+            if(!point(child,upper) || O.isZero(child.argument))return;
+            const inner=finiteSeries(exposed(child),upper,final);
+            if(!inner)return;
+            let n=O.coefficient(part);
+            if(!out.length) {
+                out.push(inner);
+                n--;
+            }
+            if(n)out.push(O.multiple(collapse(bound,inner),n));
+        }
+        return O.add(...out);
+    }
+    if(owner===beta || !point(first,B.after(owner,1)))return;
+    const local=moveSeries(O.join(parts),owner,beta);
+    if(!local)return;
+    const body=O.terms(local),value=seriesStart(body,undefined,final);
+    if(value && value.i===body.length && !value.consumed)return moveSeries(value.argument,beta,owner);
+}
+
 function seriesStart(parts,scope,final,link) {
     let k=0;
     while(k<parts.length && B.comparePoints(B.name(O.unit(parts[k])),beta)>0)k++;
@@ -989,6 +1132,10 @@ function seriesStart(parts,scope,final,link) {
     } else {
         if(!scope && k===parts.length)opened=openSeries(parts);
         const {upper,owner,copies}=seriesHead(opened?.head ?? parts.slice(0,k));
+        if(!scope && !opened && k===parts.length && point(O.unit(parts[0]),secondBeta)) {
+            const raised=finiteSeries(parts,beta,final);
+            if(raised)return {base:scopedProject(beta,raised),argument:raised,i:k};
+        }
         const slot=k<parts.length ? {value:beta} : undefined;
         let head=seriesExponent(upper,beta,scope,final && k===parts.length,slot);
         if(slot?.used && parts[k].kind==='number')digits.consumed=true;
@@ -1077,6 +1224,17 @@ function betaValue(x,scope,final,link,previous) {
             const value=O.add(high,copies,low);
             if(!level.inside)return O.add(high,scopedProject(upper,value));
             return returnAt(previous,value,upper);
+        }
+    }
+    // At a limit index the next Ω opens a single projection. Its
+    // repeated powers and the subsequent lower return share that scope.
+    if(!scope && movable(base) && term && point(term,P.self) && !O.isZero(term.argument) &&
+       point(O.unit(exposed(term)[0]),nextSelf)) {
+        const bound=O.boundary(base,1);
+        const high=factorExponent(exposed(term),base,{marker:nextSelf},true,nextSelf);
+        if(high) {
+            const low=seriesExponent(parts.slice(i+1),base,scope,final,link);
+            if(low)return O.same(high,bound) && O.isZero(low) ? bound : collapse(bound,O.add(high,low));
         }
     }
     const power=seriesExponent(parts.slice(i),base,scope,final,link);
@@ -1293,6 +1451,10 @@ function readSeriesExponent(t,origin,scope,link,inside=false,owner=beta) {
             const body=readHigherArgument(x.argument);
             if(!body)return;
             u=B.apply(gamma,body);
+        } else if(origin===beta && !high && x.kind==='point' && x.level===beta.level &&
+                  O.compare(x,betaLimit)>0) {
+            u=readSeriesPoint(x);
+            if(!u)return;
         } else if(origin===beta && principal(b,secondBeta) && O.compare(b.argument,secondBeta)>=0) {
             const value=O.add(b.argument,O.difference(b,O.log(x)));
             const child=readSeriesExponent(value,beta,scope,end ? link : undefined);
@@ -1381,7 +1543,49 @@ function readIndexedBranch(x,origin,link) {
     return part;
 }
 
+function readFiniteSeries(argument,start=1n) {
+    const parts=O.terms(argument);
+    const bound=O.baseOf(O.unit(parts[0] ?? O.zero));
+    if(bound.kind!=='point' || bound.level!==beta.level || bound.index.kind!=='number')return;
+    let level=BigInt(bound.index.value)-1n;
+    if(level<=start)return;
+    const owner=O.point(beta.level,O.natural(level));
+    let i=1;
+    while(i<parts.length && O.compare(parts[i],bound)>=0)i++;
+    if(i<parts.length && O.unit(parts[i]).kind!=='projection')i=parts.length;
+    const local=moveSeries(O.join(parts.slice(0,i)),owner,beta);
+    if(!local)return;
+    const value=collapse(beta,local),inner=readBetaAtStart(value,value);
+    if(!inner || !point(inner,beta))return;
+    const body=moveSeries(inner.argument,beta,owner);
+    if(!body || !point(O.unit(O.terms(body)[0] ?? O.zero),B.after(owner,1)))return;
+    let layer=O.terms(body).slice();
+    const descend=outer=>{
+        while(level>outer)layer=[B.apply(O.point(beta.level,O.natural(level--)),O.join(layer))];
+    };
+    for(;i<parts.length;i++) {
+        const term=O.unit(parts[i]),s=term.subscript;
+        if(term.kind!=='projection' || s.level!==beta.level || s.index.kind!=='number')return;
+        const outer=BigInt(s.index.value)-2n;
+        if(outer<start || outer>level)return;
+        descend(outer);
+        const extra=readFiniteSeries(term.argument,outer);
+        if(!extra)return;
+        B.append(layer,O.multiple(extra,O.coefficient(parts[i])));
+    }
+    descend(start);
+    return O.join(layer);
+}
+
 function readBeta(x,base,scope,link) {
+    if(!scope && principal(base,beta) && O.same(x,base)) {
+        const shifted=readFiniteSeries(base.argument);
+        if(shifted)return B.apply(beta,shifted);
+    }
+    return readBetaAtStart(x,base,scope,link);
+}
+
+function readBetaAtStart(x,base,scope,link) {
     const argument=seriesArgument(base);
     if(!argument)return;
     const terms=O.terms(argument),main=terms[0] && O.unit(terms[0]);
@@ -1494,21 +1698,25 @@ function readHead(x,scope,link) {
         const folded=O.project(x.subscript,x.argument);
         if(!O.same(folded,x))return readHead(folded,scope,link);
     }
-    if(x.kind==='projection' && x.subscript.kind==='point' && x.subscript.level===1 &&
-        O.same(O.unit(x.argument),x.subscript)) {
-        const field=O.origin(x.subscript),origin=firstIndex(field);
+    if(base.kind==='projection' && base.subscript.level===1 && !O.isZero(base.argument) &&
+       O.same(O.baseOf(O.unit(O.terms(base.argument)[0])),base.subscript)) {
+        const field=O.origin(base.subscript),origin=firstIndex(field);
         if(movable(field)) {
             const prefix=readBeta(field,origin,scope);
-            if(!prefix)return;
+            if(!prefix || !point(prefix,beta))return;
             const path=B.spine(prefix),inner=path.findIndex(p=>at(p.point,P.second));
             const marker=scope || inner>0 ? nested.slot : P.self;
-            const tail=B.apply(marker,O.multiple(B.apply(B.after(marker,1)),O.coefficient(x.argument)));
-            if(inner<0)return B.apply(beta,B.sum([prefix.argument,tail]));
+            const high=readFactors(base.argument,field,{marker:B.after(marker,1)});
+            const low=readSeriesExponent(O.difference(base,O.log(x)),field,scope,link);
+            if(!high || !low)return;
+            const tail=B.apply(marker,high);
+            if(inner<0)return B.apply(beta,B.sum([prefix.argument,tail,low]));
             if(path[inner+1] && at(path[inner+1].point,beta)) {
                 const part=B.enclose(path,O.zero,inner+2);
-                return B.enclose(path,B.sum([part,tail]),0,inner+1);
+                return B.enclose(path,B.sum([part,tail,low]),0,inner+1);
             }
         }
+        if(x!==base || !O.same(O.unit(x.argument),x.subscript))return;
         if(!scope && movable(origin) && field.kind==='point' && field.level===1 && O.compare(field,origin)>0) {
             const prefix=readBeta(origin,origin),factor=readIndexFactor(field,origin);
             if(prefix && factor) {
@@ -1922,29 +2130,123 @@ function readReopened(prefix,head,tail,read) {
     return parameters(B.enclose(path,O.join(layers),0,i));
 }
 
+const selfOpening={prefix:B.apply(P.self),base:collapse(P.second,P.second)};
+
+// A repeated prefix can end in an Ω that has yet to be bound. The
+// completed base already uses α, but that last occurrence still uses Ω.
+function intervalOpening(prefix,base) {
+    const open=openEnd(B.apply(O.alpha,prefix)) ? replaceIndex(base,O.Omega,true,true)?.value : undefined;
+    return {prefix,base,open};
+}
+
+// An α child repeating the entire opening argument starts another
+// power of that same point. A shorter opening still belongs to the
+// preceding enumeration. Keep the comparison on the bound terms.
+function copiedPower(x,opening,final) {
+    if(!point(x,O.alpha))return;
+    const parts=exposed(x),{prefix,base}=opening;
+    let i=0;
+    while(i<parts.length && B.comparePoints(B.name(O.unit(parts[i])),O.alpha)>0)i++;
+    if(!i || B.compare(O.join(parts.slice(0,i)),prefix))return;
+    if(final && i===parts.length && opening.open)return opening.open;
+    const exponent=[];
+    for(;i<parts.length;i++) {
+        const part=parts[i],child=O.unit(part);
+        const open=final && i+1===parts.length;
+        const value=copiedPower(child,opening,open) ?? factorValue(child,P.second,undefined,open);
+        if(!value)return;
+        exponent.push(O.multiple(value,O.coefficient(part)));
+    }
+    return O.times(base,O.omegaPower(O.add(...exponent)));
+}
+
+function readCopiedPower(x,opening) {
+    const {base,prefix}=opening;
+    if(opening.open && O.same(x,opening.open))return B.apply(O.alpha,prefix);
+    if(!O.same(O.baseOf(x),base))return;
+    const children=[prefix];
+    for(const part of O.terms(O.difference(base,O.log(x)))) {
+        const unit=O.unit(part);
+        const child=readCopiedPower(unit,opening) ?? readFactor(unit,P.second);
+        if(!child || B.comparePoints(B.name(child),O.alpha)>0)return;
+        children.push(O.multiple(child,O.coefficient(part)));
+    }
+    return B.apply(O.alpha,B.sum(children));
+}
+
 // The leading run at α₂ is an enumeration inside ψ_{α₂}. The next
 // α calls are powers of that value. A leaf at α contributes one ω
 // factor, including the very first leaf of a run.
-function digitPower(digits,closes) {
-    const e=O.add(...O.terms(digits).map(t=>{
+function digitPower(digits,closes,opening=selfOpening,final=true) {
+    const e=O.add(...O.terms(digits).map((t,k,all)=>{
         const x=O.unit(t);
+        // Repeating a point within one call multiplies its argument.
+        // Re-entering the call adds a power of the self-projection.
+        if(point(x,O.alpha) && O.coefficient(x.argument)>1n && point(O.unit(x.argument),P.self) && O.isZero(O.unit(x.argument).argument))
+            return O.multiple(collapse(P.second,O.multiple(P.second,O.coefficient(x.argument))),O.coefficient(t));
+        if(opening) {
+            const value=copiedPower(x,opening,final && k+1===all.length);
+            if(value)return O.multiple(value,O.coefficient(t));
+        }
         if(point(x,O.alpha) && point(x.argument,beta)) {
             const value=betaValue(x.argument,undefined,true);
             if(value)return O.multiple(collapse(P.second,value),O.coefficient(t));
+        }
+        // A high first factor does not turn later D-powers into fresh
+        // projections. Evaluate their forest in the original α interval.
+        if(point(x,O.alpha) && !O.isZero(x.argument)) {
+            const children=exposed(x);
+            let i=0;
+            while(i<children.length && B.comparePoints(B.name(O.unit(children[i])),O.alpha)>0)i++;
+            // Leave a free Ω in its original scope. An outer index lift
+            // can bind a whole power or a nested projection at this point.
+            const open=final && k+1===all.length;
+            if(!i && !(open && openEnd(x))) {
+                const low=factorExponent(children,P.second,undefined,open,O.alpha);
+                if(low)return O.multiple(O.omegaPower(low),O.coefficient(t));
+            }
+            if(i && i<children.length && point(O.unit(children[i]),O.alpha)) {
+                const part=items=>scalar(powers(B.apply(O.alpha,O.join(items))));
+                const low=part(children.slice(i));
+                if(O.same(O.baseOf(low),P.D))
+                    return O.multiple(O.times(part(children.slice(0,i)),low),O.coefficient(t));
+            }
         }
         return scalar(powers(t));
     }));
     return O.add(closes ? O.one : O.zero,closesDigit(digits) ? O.successor(e) : e);
 }
 
-function readDigits(e,closes,readPowers) {
+function readDigits(e,closes,readPowers,opening=selfOpening) {
     if(closes && O.isZero(e))return;
     const power=closes ? O.difference(O.one,e) : e;
     const decode=value=>B.sum(O.terms(value).map(t=>{
         const x=O.unit(t);
+        if(principal(x,P.second) && O.coefficient(x.argument)>1n && O.same(O.unit(x.argument),P.second))
+            return O.multiple(B.apply(O.alpha,O.multiple(selfOpening.prefix,O.coefficient(x.argument))),O.coefficient(t));
+        if(opening) {
+            const child=readCopiedPower(x,opening);
+            if(child)return O.multiple(child,O.coefficient(t));
+        }
         if(principal(x,P.second) && O.compare(x.argument,initial)>=0) {
             const head=readHead(x.argument);
             if(head && point(head,beta))return O.multiple(B.apply(O.alpha,head),O.coefficient(t));
+        }
+        if(x.kind==='power') {
+            const factors=O.terms(x.exponent);
+            let i=0;
+            while(i<factors.length && O.compare(factors[i],P.self)>=0)i++;
+            if(i && i<factors.length && O.same(O.baseOf(O.unit(factors[i])),P.D)) {
+                const part=items=>fromPowers(readPowers(O.omegaPower(O.join(items))));
+                const high=part(factors.slice(0,i)),low=part(factors.slice(i));
+                if(point(high,O.alpha) && point(low,O.alpha))
+                    return O.multiple(B.apply(O.alpha,B.sum([high.argument,low.argument])),O.coefficient(t));
+            }
+        }
+        if(O.compare(x,selfOpening.base)<0) {
+            const factors=readFactors(O.log(x),P.second);
+            if(factors && O.terms(factors).every(f=>B.comparePoints(B.name(O.unit(f)),O.alpha)<=0))
+                return O.multiple(B.apply(O.alpha,factors),O.coefficient(t));
         }
         return fromPowers(readPowers(t));
     }));
@@ -1968,6 +2270,133 @@ function foldedPower(x) {
     const {quotient,rest}=O.divide(O.log(arg),P.edge);
     if(!O.isZero(rest) || !O.isSuccessor(quotient) || O.isOne(quotient))return;
     return O.times(O.power(P.edge,O.predecessor(quotient)),P.second);
+}
+
+// A repeated argument ending at a free Ω still has two different
+// possible references. The outer one is supplied by the continuation.
+// The newly bound one uses the same projection with D added inside it.
+function openSelfCopy(digits,power) {
+    const first=B.apply(O.alpha,B.sum([selfOpening.prefix,digits]));
+    if(!openEnd(first))return;
+    const bound=B.rebind(first,{point:O.Omega,image:lower});
+    const path=B.spine(bound),end=path.at(-1);
+    if(!at(end.point,B.after(lower,1)))return;
+    const free=B.enclose(path,B.sum([end.before,B.apply(lower)]),0,path.length-2);
+    const open=O.times(selfOpening.base,O.omegaPower(digitPower(digits,false)));
+    const fill=tail=>replaceIndex(open,collapse(O.alpha,O.add(P.second,power,tail)),false)?.value;
+    return {free,bound,open,fill};
+}
+
+// In a sum, the next copy is under the next Ω point. Undo that
+// change of scope before reading its exponent. An open final factor
+// needs its own closing step before the copy is a whole summand.
+function selfSummands(slot) {
+    let host=O.Omega;
+    const values=[];
+    while(slot) {
+        host=B.after(host,1);
+        if(!point(slot,host) || !point(slot.argument,O.alpha))return;
+        const parts=exposed(slot.argument);
+        if(!parts.length)return;
+        const tail=parts.at(-1);
+        slot=point(tail,B.after(host,1)) ? tail : undefined;
+        const close=O.isOne(tail);
+        const inner=B.apply(O.alpha,O.join(slot || close ? parts.slice(0,-1) : parts));
+        const local=B.rebind(inner,{point:host,image:O.Omega}).argument;
+        const [head,...digits]=O.terms(local);
+        if(!head || !point(head,P.self) || !O.isZero(head.argument) ||
+           digits.some(d=>!point(O.unit(d),O.alpha)))return;
+        if(!slot && openEnd(B.apply(O.alpha,local))!==close)return;
+        values.push(O.times(selfOpening.base,O.omegaPower(digitPower(O.join(digits),false,selfOpening,false))));
+    }
+    return O.add(...values);
+}
+
+function readSelfSum(parts,readPowers) {
+    const copies=[];
+    let host=O.Omega,close;
+    for(const part of parts) {
+        const shift=O.difference(selfOpening.base,O.log(O.unit(part)));
+        const digits=readDigits(shift,false,readPowers);
+        if(!digits)return;
+        const body=B.sum([selfOpening.prefix,digits]);
+        const item=B.apply(O.alpha,body);
+        close=openEnd(item);
+        if(close && !copies.length && parts.length===2 && O.coefficient(part)===1n) {
+            const copy=openSelfCopy(digits,part);
+            if(copy) {
+                const extra=parts[1],next=copy.fill(P.D),follow=copy.fill(O.zero);
+                const continued=follow && O.same(extra,follow);
+                const inner=next && O.same(extra,next) ? copy.bound :
+                    continued || O.same(extra,copy.open) ? copy.free : undefined;
+                if(inner) {
+                    const current=B.apply(O.alpha,B.sum([body,B.apply(lower,inner)]));
+                    const tail=continued ? B.apply(O.alpha,B.sum([body,O.one])) : O.zero;
+                    return parameters(B.apply(O.Omega,B.sum([current,tail])));
+                }
+            }
+        }
+        if(!close && parts.length===1) {
+            const limit=root(B.sum([body,B.apply(O.alpha)]));
+            return parameters(iterate(limit,O.natural(O.coefficient(part))));
+        }
+        for(let n=O.coefficient(part);n>0n;n--) {
+            copies.push({host,body:B.rebind(item,{point:O.Omega,image:host}).argument});
+            host=B.after(host,1);
+        }
+    }
+    let {body,host:outer}=copies.pop();
+    if(close)body=B.sum([body,O.one]);
+    while(copies.length) {
+        const parent=copies.pop();
+        body=B.sum([parent.body,B.apply(outer,B.apply(O.alpha,body))]);
+        outer=parent.host;
+    }
+    return parameters(root(body));
+}
+
+// Cross the D endpoint of the final exponent without closing the
+// enclosing α digit a second time. The new summand is outside the
+// product, even if it begins at the very same self-projection.
+function replaceDigitEnd(digits,replace) {
+    const path=B.spine(digits);
+    let i=1;
+    while(i<path.length && at(path[i].point,O.alpha))i++;
+    if(i===path.length)i--;
+    if(i<1 || !at(path[0].point,O.alpha))return;
+    const next=replace(B.apply(path[i].point,B.enclose(path,O.zero,i+1)));
+    if(next)return B.enclose(path,B.sum([path[i].before,next]),0,i-1);
+}
+
+function writeCrossing(digits) {
+    let extra;
+    const before=replaceDigitEnd(digits,slot=>{
+        if(!point(slot,lower) || !point(slot.argument,O.alpha))return;
+        extra=O.isZero(slot.argument.argument) ? O.times(P.D,O.omega) : selfSummands(slot);
+        if(extra)return B.apply(O.alpha);
+    });
+    if(!before)return;
+    const shift=O.predecessor(digitPower(before,false));
+    return O.add(P.second,O.times(selfOpening.base,O.omegaPower(shift)),extra);
+}
+
+function readCrossing(shift,extra,readPowers) {
+    const before=readDigits(O.successor(shift),false,readPowers);
+    if(!before || !closesDigit(before))return;
+    let child;
+    if(O.same(extra,O.times(P.D,O.omega)))child=B.apply(O.alpha);
+    else if(O.same(O.baseOf(extra),selfOpening.base)) {
+        const power=O.difference(selfOpening.base,O.log(extra));
+        const digits=readDigits(power,false,readPowers);
+        if(!digits)return;
+        child=B.apply(O.alpha,B.sum([selfOpening.prefix,digits]));
+        const open=openEnd(child);
+        child=B.rebind(child,{point:O.Omega,image:lower});
+        if(open)child=B.apply(O.alpha,B.sum([child.argument,O.one]));
+    }
+    if(!child)return;
+    const digits=replaceDigitEnd(before,x=>point(x,O.alpha) && O.isZero(x.argument) && B.apply(lower,child));
+    if(digits)return parameters(root(B.sum([selfOpening.prefix,digits])));
 }
 
 function writeInterval(xs) {
@@ -2005,11 +2434,33 @@ function writeInterval(xs) {
     let j=i;
     while(j<xs.length && point(O.unit(xs[j]),O.alpha))j++;
     if(j<xs.length && B.comparePoints(B.name(O.unit(xs[j])),O.alpha)>0)return;
-    let shift=digitPower(O.join(xs.slice(i,j)),closes);
-    if(O.same(base,P.second))shift=O.mapArithmetic(shift,t=>
-        principal(t,P.second) && O.same(t.argument,P.second) ? P.second : t);
+    // α₂ stays outside. Only the copies inside the returning projection
+    // contribute powers of ψ_{α₂}(α₂), even when the exponent also returns.
+    const opening=O.same(base,P.second) ? selfOpening : intervalOpening(O.join(xs.slice(0,i)),base);
+    const digits=O.join(xs.slice(i,j));
+    if(opening===selfOpening && i<j && j===xs.length && !O.isZero(O.unit(xs[j-1]).argument)) {
+        const crossing=writeCrossing(digits);
+        if(crossing)return crossing;
+    }
+    const shift=digitPower(digits,closes,opening,j===xs.length);
+    if(opening===selfOpening && j+1===xs.length && point(xs[j],lower)) {
+        const first=O.times(opening.base,O.omegaPower(shift));
+        const copy=openSelfCopy(digits,first);
+        if(copy) {
+            const inner=xs[j].argument;
+            if(!B.compare(inner,copy.free))return O.add(base,first,copy.open);
+            if(!B.compare(inner,copy.bound)) {
+                const end=copy.fill(P.D);
+                if(end)return O.add(base,first,end);
+            }
+        }
+        const extra=selfSummands(xs[j]);
+        if(extra)return O.add(base,first,extra);
+    }
     const rest=scalar(parameters(O.join(xs.slice(j))));
-    return O.add(O.times(base,O.omegaPower(shift)),rest);
+    if(O.isZero(shift))return O.add(base,rest);
+    const power=O.times(opening.base,O.omegaPower(shift));
+    return opening===selfOpening ? O.add(base,power,rest) : O.add(power,rest);
 }
 
 function readInterval(body,readPowers,readRest) {
@@ -2039,9 +2490,23 @@ function readInterval(body,readPowers,readRest) {
             if(next)return parameters(root(B.apply(P.self,B.apply(next))));
         }
     }
-    const digits=readDigits(shift,closes,readPowers);
+    if(O.same(term,P.second) && parts.length===3 && O.same(O.baseOf(parts[1]),selfOpening.base)) {
+        const power=O.difference(selfOpening.base,O.log(parts[1]));
+        if(!O.isSuccessor(power) && O.compare(power,P.D)>=0) {
+            const crossing=readCrossing(power,parts[2],readPowers);
+            if(crossing)return crossing;
+        }
+    }
+    if(O.same(term,P.second) && parts.length>1 && (parts.length>2 || O.coefficient(parts[1])>1n) &&
+       parts.slice(1).every(t=>O.same(O.baseOf(O.unit(t)),selfOpening.base)))
+        return readSelfSum(parts.slice(1),readPowers);
+    const returned=O.same(term,P.second) && parts.length>1 && O.coefficient(parts[1])===1n &&
+        O.same(O.baseOf(parts[1]),selfOpening.base);
+    const digits=returned ?
+        readDigits(O.difference(selfOpening.base,O.log(parts[1])),false,readPowers,selfOpening) :
+        readDigits(shift,closes,readPowers,intervalOpening(prefix,base));
     if(!digits)return;
-    const rest=readRest(O.join(parts.slice(1)));
+    const rest=readRest(O.join(parts.slice(returned ? 2 : 1)));
     const before=parameters(root(B.sum([prefix,digits])));
     return P.call(O.Omega,P.call(O.alpha,P.sum([before.argument.argument,rest])));
 }

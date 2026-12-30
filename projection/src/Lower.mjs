@@ -46,6 +46,35 @@ function ownerOf(x, point) {
     while (x.scope?.base && O.compare(point, x.start) < 0) x = x.scope;
     return x;
 }
+// The local copy of the Ω enumeration starts at the preceding α point.
+// Divide out the local Ω before restoring the opening occurrence.
+function enumerationFactor(name, bound, limit) {
+    if (name === "OFP") return bound;
+    if (name === "I") return limit;
+    if (name === "M") return O.power(limit, limit);
+}
+
+// A higher fixed point in the index records the preceding summand.
+// Only the suffix is a coefficient of the current enumeration.
+function unfoldEnumeration(point, factor, scope) {
+    const idx = O.terms(point.index), top = idx[0];
+    if (top?.kind === "indexed" && O.same(O.indexed(point.name, top), top)) {
+        const prefix = scope ? foldedStep(scope, top) : address(top);
+        if (prefix) return O.add(prefix, O.times(factor, O.join(idx.slice(1))));
+    }
+    return O.times(factor, scope ? O.difference(scope.start, point.index) : point.index);
+}
+
+function foldedStep(x, point) {
+    if (point.kind === "projection" && O.same(point.subscript, x.bound)) {
+        const { quotient, rest } = O.divide(point.argument, x.limit);
+        if (O.isZero(rest) && O.compare(quotient, x.bound) >= 0) return quotient;
+    }
+    if (point.kind !== "indexed" || O.compare(point.index, x.start) <= 0 ||
+        O.compare(point.index, x.bound) >= 0) return;
+    const factor = enumerationFactor(point.name, x.bound, x.limit);
+    if (factor) return unfoldEnumeration(point, factor, x);
+}
 // In a sum the leading point may survive only in the base of a power
 // or inside a later Ω subscript. Recover it before undoing the fold.
 function addressAt(x, v) {
@@ -56,9 +85,8 @@ function addressAt(x, v) {
         else if (first.kind === "projection" && first.subscript.level === 1) first = first.subscript;
         else break;
     }
-    if (first.kind === "projection" && O.same(first.subscript, x.bound) &&
-        first.argument.kind === "point" && first.argument.level === 1) {
-        const step = O.difference(x.bound, first.argument.index);
+    const step = foldedStep(x, first);
+    if (step) {
         return O.add(x.base, step, h === first ? O.difference(h, v) : v);
     }
     return O.add(x.base, O.difference(x.start, v));
@@ -70,7 +98,12 @@ function location(v, x) {
         // from the projected point, so the next Ω uses its actual index.
         const [high, low] = split(step, x.bound);
         if (O.isZero(high)) return O.add(x.start, low);
-        return O.add(O.project(x.bound, O.point(1, O.add(x.bound, high))), low);
+        const argument = O.times(x.limit, high);
+        const point = O.project(x.bound, argument);
+        // Keep the opening projection visible when arithmetic folds it to I or M.
+        const local = point.kind === "indexed" ?
+            { ...point, spelling: { kind: "projection", subscript: x.bound, argument } } : point;
+        return O.add(local, low);
     }
     if (O.isZero(v)) return v;
     const p = at(v);
@@ -194,21 +227,16 @@ function removeFixed(v) {
 }
 
 // Restore the summands hidden by the Ω, I and M enumerations.
-function address(index) {
+function address(index, scope) {
     if (O.compare(index, O.indexed("OFP")) < 0) return index;
     const items = O.terms(index);
     if (!items.length) return index;
     const h = O.unit(items[0]);
     if (h.kind === "indexed") {
+        if (scope?.base && foldedStep(ownerOf(scope, h), h)) return index;
         const fac = critical.find((r) => r.name === h.name)?.increment ??
-            (h.name === "I" ? edge : h.name === "OFP" ? O.alpha : h.name === "M" ? powerD : null);
-        if (fac) {
-            const idx = O.terms(h.index), top = idx[0];
-            if (top?.kind === "indexed" && O.same(O.indexed(h.name, top), top)) {
-                return O.add(address(top), O.times(fac, O.join(idx.slice(1))), O.join(items.slice(1)));
-            }
-            return O.add(O.times(fac, h.index), O.join(items.slice(1)));
-        }
+            enumerationFactor(h.name, O.alpha, edge);
+        if (fac) return O.add(unfoldEnumeration(h, fac), O.join(items.slice(1)));
     }
     if (h.kind === "projection" && O.same(h.subscript, O.alpha) && O.compare(h.argument, edge) >= 0) {
         const { quotient, rest } = O.divide(h.argument, edge);
@@ -223,13 +251,11 @@ function understand(x, scope) {
     if (O.isOmega(k)) return { v: O.zero, body: O.log(x) };
     if (k.kind === "point" && k.level === 2) return { v: k, body: O.difference(k, O.log(x)) };
     let v, body = O.difference(k, O.log(x));
-    if (scope?.base && k.kind === "projection" && k.subscript.level === 2 &&
-        k.argument.kind === "point" && k.argument.level === 1 && O.compare(k.subscript, O.alpha) > 0)
-        return { v: k, body };
+    if (scope?.base && O.compare(k, O.alpha) >= 0 && foldedStep(ownerOf(scope, k), k)) return { v: k, body };
     if (k.kind === "projection" && k.subscript.kind === "point" && k.subscript.level === 1) {
-        v = address(O.predecessor(k.subscript.index));
+        v = address(O.predecessor(k.subscript.index), scope);
         body = O.add(k.argument, body);
-    } else if (k.kind === "point" && k.level === 1) v = address(k.index);
+    } else if (k.kind === "point" && k.level === 1) v = address(k.index, scope);
     else {
         v = address(k);
         if (O.same(k, v)) throw new RangeError("未能还原投影点 " + print(k) + " 的下标");

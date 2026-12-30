@@ -231,6 +231,7 @@ function parts(x,separate) {
             return isOne(x.index) ? [name] : [name,'_{',x.index,'}'];
         }
         case 'indexed': {
+            if (x.spelling) return [x.spelling];
             const {name}=x;
             if (name==='OFP') return fixedPoint(x.index);
             if (name==='αfp') {
@@ -246,7 +247,8 @@ function parts(x,separate) {
             if (isOmega(base)) return ['ω^{',x.exponent,'}'];
             const {quotient,rest}=divide(x.exponent,base);
             if (base.kind==='projection' && isOne(quotient) && compare(rest,base.subscript)<0) {
-                const factor=separate && (isSuccessor(rest) || base.subscript.level>=2 && principal(unit(rest)));
+                const factor=separate && (isSuccessor(rest) || base.subscript.level>=2 &&
+                    (same(base.subscript,base.argument) || principal(unit(rest))));
                 if (!factor) return projectionParts(base.subscript,add(base.argument,rest));
             }
             const out=isOne(quotient) ? [base] : [base,'^{',quotient,'}'];

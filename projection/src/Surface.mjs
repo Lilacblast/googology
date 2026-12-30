@@ -32,13 +32,17 @@ function firstFamilies(t) {
     return argument;
 }
 
+function higherBranch(t) {
+    const first=O.unit(O.terms(t.argument)[0]);
+    const inner=O.terms(Binding.body(first))[0];
+    return Binding.name(first).level>1 && inner &&
+        Binding.comparePoints(Binding.name(O.unit(inner)),Binding.name(first))>0;
+}
+
 function compactPrincipal(t,context) {
     const end=firstFamilies(t);
     if(end)return end;
-    const first=O.unit(O.terms(t.argument)[0]);
-    const inner=O.terms(Binding.body(first))[0];
-    const high=Binding.name(first).level>1 && inner &&
-        Binding.comparePoints(Binding.name(O.unit(inner)),Binding.name(first))>0;
+    const high=higherBranch(t);
     const nodes=occurrences(t,!high,()=>context.inputLength?.() ?? literal(t).length);
     return high ? forward(nodes,context) : lowForward(nodes);
 }
@@ -208,10 +212,14 @@ function candidateText(term,expected) {
     }
     const lift=liftedContext(term);
     if(lift) {
-        const {stem,index,follow}=lift;
+        const {stem,index,follow,copies}=lift;
         const lifted=checked(expected,()=>{
-            const x=writeLifted(parseBound(print(stem)),index,follow && parseBound(print(follow)));
+            const x=writeLifted(parseBound(print(stem)),index,follow && parseBound(print(follow)),copies);
             return x && Formula.print(x);
+        }) ?? checked(expected,()=>{
+            // A named point may hide the Ω in the stem. Low-level enumeration
+            // already binds the final rise to that leaf in the complete term.
+            if(index && !higherBranch(term))return Formula.print(compact(term));
         }) ?? checked(expected,()=>{
             if(!index)return;
             const value=parameters(stem),slot=liftedLeaf(value);
