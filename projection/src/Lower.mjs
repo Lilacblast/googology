@@ -274,8 +274,8 @@ export function expandIndices(value) {
         const path = [];
         while (t.kind === "point" && t.level === 1 && !heads.has(t)) {
             path.push(t);
-            if (t.index.kind === "sum") {
-                heads.set(t, t.index.terms[0]);
+            if (t.index.kind === "sum" || t.index.kind === "multiple") {
+                heads.set(t, O.unit(O.terms(t.index)[0]));
                 break;
             }
             t = t.index;
@@ -402,6 +402,38 @@ export function expandIndices(value) {
     function visibleBound({ v, scope }) {
         return O.point(1, O.successor(location(v, scope)));
     }
+    function completeIndex(x) {
+        const m = emit(x.scope, x.scope, 1, x.v, x.step);
+        digits(m);
+    }
+    // Finish the lower points of this index before looking at the next
+    // summand. The innermost leaf may itself require a return in list().
+    function finishIndex(parent, next) {
+        let first, last, following;
+        while (pending.length) {
+            const [x, k] = pending.at(-1);
+            if (k !== result.length || x.scope !== parent || !x.cut || x.relay || O.same(x.step, x.cut)) break;
+            // A projection or product with its own body at this same point
+            // supplies the marker. A bare summand does not.
+            if (next) {
+                following ??= understand(O.unit(next), parent);
+                if (!O.isZero(following.body) && O.same(following.v, x.v)) break;
+            }
+            pending.pop();
+            completeIndex(x);
+            first ??= x;
+            last = x;
+        }
+        if (!last || !next) return;
+        // A coefficient repeats the entire point, including its index.
+        // Carry the sum at the deepest leaf still bound by this parent.
+        const leaf = result.at(-1);
+        if (!leaf.marker && leaf.scope === parent) last = leaf;
+        if (O.compare(next, visibleBound(last)) >= 0) {
+            for (let x = first; x !== parent; x = x.parent) x.copies = 1n;
+            last.relay = true;
+        }
+    }
     // Restoring a smaller address can require reusing a higher prefix.
     function list(parent, body, from = 0) {
         if (O.isZero(body)) return;
@@ -451,6 +483,7 @@ export function expandIndices(value) {
                 if (next <= i) throw new RangeError("高项未包含当前项 " + print(t));
                 i = next - 1;
             } else write(parent, v, inner, false, undefined, n);
+            if (parent && !parent.marker) finishIndex(parent, n > 1n ? t : xs[i + 1]);
         }
         if (!parent || parent.marker) return;
         let tail;
@@ -507,8 +540,7 @@ export function expandIndices(value) {
         }
         if (y && (y.depth > x.scope.depth + 1 || y.marker && y.depth === x.scope.depth + 1 && y.hasBody && O.same(x.step, y.step))) continue;
         const tail = result.splice(k);
-        const m = emit(x.scope, x.scope, 1, x.v, x.step);
-        digits(m);
+        completeIndex(x);
         for (const item of tail) result.push(item);
     }
     return result;

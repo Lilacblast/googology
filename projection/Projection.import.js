@@ -1,4 +1,4 @@
-// 有限阶投影 v4.4.0，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
+// 有限阶投影 v4.4.1，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
 (() => {
   // src/Ordinal.mjs
   var number = (value) => ({ kind: "number", value });
@@ -2110,8 +2110,8 @@
       const path = [];
       while (t.kind === "point" && t.level === 1 && !heads.has(t)) {
         path.push(t);
-        if (t.index.kind === "sum") {
-          heads.set(t, t.index.terms[0]);
+        if (t.index.kind === "sum" || t.index.kind === "multiple") {
+          heads.set(t, unit(terms(t.index)[0]));
           break;
         }
         t = t.index;
@@ -2235,6 +2235,32 @@
     function visibleBound({ v, scope: scope2 }) {
       return point(1, successor(location(v, scope2)));
     }
+    function completeIndex(x) {
+      const m = emit(x.scope, x.scope, 1, x.v, x.step);
+      digits2(m);
+    }
+    function finishIndex(parent, next2) {
+      let first4, last2, following;
+      while (pending.length) {
+        const [x, k] = pending.at(-1);
+        if (k !== result.length || x.scope !== parent || !x.cut || x.relay || same(x.step, x.cut)) break;
+        if (next2) {
+          following ??= understand(unit(next2), parent);
+          if (!isZero(following.body) && same(following.v, x.v)) break;
+        }
+        pending.pop();
+        completeIndex(x);
+        first4 ??= x;
+        last2 = x;
+      }
+      if (!last2 || !next2) return;
+      const leaf = result.at(-1);
+      if (!leaf.marker && leaf.scope === parent) last2 = leaf;
+      if (compare(next2, visibleBound(last2)) >= 0) {
+        for (let x = first4; x !== parent; x = x.parent) x.copies = 1n;
+        last2.relay = true;
+      }
+    }
     function list(parent, body2, from = 0) {
       if (isZero(body2)) return;
       const base2 = result.length;
@@ -2282,6 +2308,7 @@
           if (next2 <= i) throw new RangeError("高项未包含当前项 " + print(t));
           i = next2 - 1;
         } else write(parent, v, inner, false, void 0, n);
+        if (parent && !parent.marker) finishIndex(parent, n > 1n ? t : xs[i + 1]);
       }
       if (!parent || parent.marker) return;
       let tail2;
@@ -2331,8 +2358,7 @@
       }
       if (y && (y.depth > x.scope.depth + 1 || y.marker && y.depth === x.scope.depth + 1 && y.hasBody && same(x.step, y.step))) continue;
       const tail2 = result.splice(k);
-      const m = emit(x.scope, x.scope, 1, x.v, x.step);
-      digits2(m);
+      completeIndex(x);
       for (const item of tail2) result.push(item);
     }
     return result;
@@ -6472,7 +6498,7 @@
   }
 
   // src/Version.mjs
-  var version = "4.4.0";
+  var version = "4.4.1";
 
   // src/Projection.mjs
   register_notation({

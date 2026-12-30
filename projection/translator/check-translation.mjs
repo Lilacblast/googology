@@ -145,6 +145,62 @@ function checkText(api,m) {
 for(const api of [Q,bundled]) {
     assert.equal(api.version,version);
     assert.ok(!('readLegacy' in api));
+    // A final return reopens the index. A separate summand first
+    // restores the preceding argument at the next ordinary point.
+    for(const [prefix,offset,copy] of [
+        ['0 111 211 31','',' 221 321 4'],
+        ['0 111 211 31 21 321 421 51','ψ_{α}(D·α)+',' 221 321 42 32 431 531 6']
+    ]) {
+        const tower=(n,end)=>'Ω_{'.repeat(n)+end+'}'.repeat(n);
+        for(const n of [0,1,2,3,7]) {
+            const start=prefix+' 111 211 31'.repeat(n);
+            const top=start+' 111 211 31',down=start+' 111 211';
+            const at=end=>'ψ(Ω_{'+offset+tower(n+1,end)+'})';
+            const upper=checkText(api,top),lower=checkText(api,down);
+            assert.equal(upper,at('Ω'),top);
+            assert.equal(lower,at('ω^{2}'),down);
+            assert.equal(api.toBMS(api.fundamental(api.fromBMS(top),0)),down);
+            assert.equal(api.compareProjection(lower,upper),-1);
+            assert.equal(oldCompare(oldParse(lower),oldParse(upper)),-1);
+            const a=api.parseMatrix(down);
+            for(const k of [0,1,2]) {
+                const left=api.print(api.fundamental(api.fromBMS(down),k));
+                const middle=checkText(api,api.printMatrix(BM4.FS_alter(a,k)));
+                const right=api.print(api.fundamental(api.fromBMS(down),k+1));
+                assert.equal(oldCompare(oldParse(left),oldParse(middle)),-1);
+                assert.equal(oldCompare(oldParse(middle),oldParse(right)),-1);
+            }
+            for(const k of [1,2]) {
+                for(const [matrix,text] of [[down,at('ω·'+(k+1))],
+                    [start+' 111','ψ(Ω_{'+offset+tower(n,'Ω_{'+(k+1)+'}')+'})']]) {
+                    const child=api.printMatrix(BM4.FS(api.parseMatrix(matrix),k));
+                    assert.equal(checkText(api,child),text,child);
+                    assert.equal(api.toBMS(text),child);
+                }
+            }
+            const left='Ω_{'+offset+tower(n,'Ω')+'}';
+            const restored=start+' 11'+copy+(n?'2'+' 221 321 42'.repeat(n-1)+' 221 321 41':'1');
+            for(const [suffix,addend] of [[' 22','Ω_{2}'],[' 221','Ω_{ω}'],
+                [' 221 321 41','Ω_{Ω}'],[' 221 321 41 221 321 41','Ω_{Ω}·2']]) {
+                const matrix=restored+suffix;
+                const text=oldPrint(oldParse('ψ('+left+'+'+addend+')'));
+                assert.equal(api.toBMS(text),matrix,text);
+                assert.equal(checkText(api,matrix),text,matrix);
+                assert.equal(oldCompare(oldParse(text),oldParse(lower)),-1);
+                assert.equal(api.compareProjection(text,lower),-1);
+            }
+        }
+    }
+    for(const [matrix,text] of [
+        ['0 111 211 31 111 211 31 11 221 321 42 221 321 41 32 431 531 63 431 531 61','ψ(Ω_{Ω_{Ω·2}})'],
+        ['0 111 211 31 111 211 31 11 221 321 42 221 321 41 32 431 531 62 431 531 62 221 321 41','ψ(Ω_{Ω_{Ω}}·2)'],
+        ['0 111 211 31 111 211 31 111 211 31 11 221 321 42 221 321 42 221 321 41 32 431 531 63 431 531 62 53 641 741 83 641 741 83 431 531 62 221 321 41','ψ(Ω_{Ω_{Ω_{Ω}}}·2)'],
+        ['0 111 211 31 21 321 421 51 111 211 31 11 221 321 42 32 431 531 62 221 321 41 32 431 531 63 53 641 741 82 641 741 82 221 321 41','ψ(Ω_{ψ_{α}(D·α)+Ω_{Ω}}·2)'],
+        ['0 111 211 311 31 111 211 31 21 321 421 521','ψ(ψ_{α}(D^{ψ_{α}(D·α)})+ψ_{Ω_{ψ_{α}(D·α)+1}}(I_{ω}))']
+    ]) {
+        assert.equal(checkText(api,matrix),text,matrix);
+        assert.equal(api.toBMS(text),matrix);
+    }
     // Vary the opening, the returned family and the shape of the power
     // independently. Include the distinct placements of a finite coefficient.
     let prior;
