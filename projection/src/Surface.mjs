@@ -317,5 +317,10 @@ export function compare(a,b) {
 }
 export const isLimit=x=>isClosed(x) ? Binding.isLimit(x) : O.isLimit(x);
 export function fundamental(x,n,variant='normal') {
-    return isClosed(x) ? withSourceSize(Binding.fundamental(x,n,variant),sourceSize(x)) : O.fundamental(x,n,variant);
+    if(!isClosed(x))return O.fundamental(x,n,variant);
+    const child=Binding.fundamental(x,n,variant);
+    // A single coefficient in a fundamental sequence may stand for n+1
+    // successive returns. Keep their indices just as in the expanded input.
+    const copies=n<0xffffffff && Binding.isLimit(x) ? n+1 : 0;
+    return withSourceSize(child,sourceSize(x)+copies);
 }

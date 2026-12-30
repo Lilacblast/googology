@@ -1,5 +1,5 @@
 import {Omega,terms,unit,coefficient,multiple,join,isZero} from './Ordinal.mjs';
-import {apply,comparePoints,after,name,body,append} from './Binding.mjs';
+import {apply,comparePoints,scopeBelow,after,name,body,append} from './Binding.mjs';
 
 // A run of calls can already have been written out before it was folded
 // into a coefficient. Its source size affects printing only.
@@ -54,10 +54,7 @@ function run(t,copies,parent,scope,prev,next,ends) {
         (marker && scope===parent && prev.scope===parent ||
         !scope && isZero(body(t)) && parent.marker);
     const leaf=exposedEnd(t,ends);
-    let origin=parent;
-    if(leaf?.level===1)
-        while(origin && comparePoints(origin.point,leaf)>=0)origin=origin.scope;
-    else origin=undefined;
+    const origin=leaf?.level===1 ? scopeBelow(parent,leaf) : undefined;
     // This run iterates a function. A coefficient here would join
     // equal summands and lose every intermediate return.
     if(marker && scope===parent && origin===parent)return copies;
@@ -84,8 +81,7 @@ export function occurrences(term,lower=false,spellingLength) {
         }
         const t=state.args[state.at],u=unit(t),point=name(u);
         const parent=state.parent,depth=stack.length-1,marker=point.level>1;
-        let scope=parent;
-        while(scope && comparePoints(scope.point,point)>=0)scope=scope.scope;
+        const scope=scopeBelow(parent,point);
         const sibling=state.args[state.at+1];
         let next=sibling ? {depth,marker:name(unit(sibling)).level>1} : state.next;
         let copies=coefficient(t);
@@ -127,8 +123,7 @@ export function reassemble(calls) {
     for(const {point,depth,copies=1n} of calls) {
         if(depth>open.length)throw new SyntaxError('投影式缺少外层调用');
         while(open.length>depth)close();
-        let scope=open.at(-1);
-        while(scope && comparePoints(scope.point,point)>=0)scope=scope.scope;
+        const scope=scopeBelow(open.at(-1),point);
         const expected=scope ? after(scope.point,point.level) : Omega;
         if(comparePoints(point,expected))throw new SyntaxError('下标无法在当前作用域生成');
         open.push({point,args:[],scope,copies});

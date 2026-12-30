@@ -145,7 +145,7 @@ export function FS(a, n) {
 
 // The moving upper bound is needed only through the last letter of the goal.
 // Strict column decrease makes the inner loop finite, even off the admitted set.
-function scan(length, relation, visit) {
+function scan(length, relation, visit, target) {
     if (!length) return {ok:true, tree:[]};
     const a = diagonal(length - 1);
     let j = 0;
@@ -157,6 +157,19 @@ function scan(length, relation, visit) {
             continue;
         }
         a.length = j + 1;
+        // Lowering r leaves the first two entries unchanged. Lowering q
+        // also leaves the depth unchanged. Skip such pivots only when
+        // they cannot match and the caller does not need their history.
+        if (target && !visit) {
+            const x = a[j], goal = target[j].level;
+            if (x.q >= 0 && x.level[0] > goal[0]) {
+                a.pop();
+                put(a, x.p, none, none);
+            } else if (x.r >= 0 && x.level[1] > goal[1]) {
+                a.pop();
+                put(a, x.p, x.q, none);
+            }
+        }
         const root = cut(a[j]);
         const copies = root < 0 ? 0 : Math.ceil((length - j) / (j - root));
         if (visit) visit(j, root, copies, a[j]);
@@ -172,9 +185,12 @@ function scan(length, relation, visit) {
     }
     return {ok:true, tree:a};
 }
+export function recognize(t, visit) {
+    return scan(t.length, (x,j)=>cmp(x,t[j]), visit, t);
+}
 export function check(t) {
     const events = [];
-    const result = scan(t.length, (x,j)=>cmp(x,t[j]), (i,h,n)=>events.push([i,h,n]));
+    const result = recognize(t, (i,h,n)=>events.push([i,h,n]));
     if (result.ok) return {ok:true,events};
     return {...result,goal:t[result.column-1].level,events};
 }

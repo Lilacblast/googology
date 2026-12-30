@@ -145,6 +145,73 @@ function checkText(api,m) {
 for(const api of [Q,bundled]) {
     assert.equal(api.version,version);
     assert.ok(!('readLegacy' in api));
+    // Opening an enumeration consumes just one copy of the leading point.
+    {
+        const matrix='0 111 211 31 21 321 421 51 111 211 31 2';
+        const text='ψ(Ω_{ψ_{α}(D·α)·2})',value=api.fromBMS(matrix);
+        assert.equal(checkText(api,matrix),text);
+        assert.equal(api.toBMS('ψ(Ω_{ψ_{α}(D·α)+ψ_{α}(D·α)})'),matrix);
+        assert.equal(api.toProjection('0 111 211 31 2'),'ψ(I)');
+        assert.equal(checkText(api,'0 111 22 2 311 4 511'),'ψ(ψ_{α}(α_{2})·ψ(Ω_{ω}·ψ(Ω_{ω})))');
+        for(const [m,s] of [
+            ['0 111 211 31 21 321 421 51 111 211 31 2 1','ψ(Ω_{ψ_{α}(D·α)·2}+1)'],
+            ['0 111 211 31 21 321 421 51 42 53','ψ(Ω_{ψ_{α}(D·α)·2+1})'],
+            ['0 111 211 31 21 321 421 51 42 531 631 71 111 211 31 2','ψ(Ω_{ψ_{α}(D·α)·3})'],
+            ['0 111 211 31 21 321 421 52 42 531 631 72 321 421 52 4','ψ(Ω_{ψ_{α}(D·α·2)·2})'],
+            ['0 111 211 31 211 21 321 421 51 111 211 31 211','ψ(Ω_{ψ_{α}(D·α·ω)·2})'],
+            ['0 111 211 31 211 31 21 321 421 51 111 211 31 211 31','ψ(Ω_{ψ_{α}(D·α^{2})+ψ_{α}(D·α·Ω)})'],
+            ['0 111 211 31 211 31 21 321 421 51 111 211 31 211 31 2','ψ(Ω_{ψ_{α}(D·α^{2})·2})'],
+            ['0 111 211 31 211 31 21 321 421 51 42 531 631 71 111 211 31 211 31 2','ψ(Ω_{ψ_{α}(D·α^{2})·3})'],
+            ['0 111 211 31 211 31 211 31 21 321 421 51 42 53','ψ(Ω_{ψ_{α}(D·α^{3})·2+1})'],
+            ['0 111 211 311 21 321 421 51 111 211 311','ψ(Ω_{I_{ω}·2})'],
+            ['0 111 211 311 211 21 321 421 51 111 211 311 211','ψ(Ω_{I_{ω^{2}}·2})'],
+            ['0 111 211 311 311 21 321 421 51 111 211 311 311','ψ(Ω_{M_{ω}·2})']
+        ])assert.equal(checkText(api,m),s,m);
+        for(const [method,variant] of modes) {
+            let previous;
+            for(const n of [0,1,2,8,121,122,123,133,256]) {
+                const extra=variant==='alter' || variant==='short' && n===1;
+                const depth=n+1+(variant==='alter' ? 1 : variant==='short' && n>1 ? -1 : 0);
+                const tower='Ω_{'.repeat(depth)+(extra ? 'ω' : 'Ω')+'}'.repeat(depth);
+                const got=api.print(api.fundamental(value,n,variant));
+                assert.equal(got,'ψ(Ω_{ψ_{α}(D·α)+'+tower+'})');
+                assert.equal(api.toBMS(got),api.printMatrix(BM4[method](api.parseMatrix(matrix),n)));
+                assert.equal(oldCompare(oldParse(got),oldParse(text)),-1);
+                if(previous)assert.equal(oldCompare(oldParse(previous),oldParse(got)),-1);
+                previous=got;
+            }
+        }
+        const deep='ψ(Ω_{ψ_{α}(D·α)·1024})',columns=api.toColumns(deep);
+        assert.equal(columns.length,4100);
+        assert.equal(api.toProjection(columns),deep);
+        const outer=text+'·100000000000000000000';
+        assert.equal(api.print(api.readClosed(outer)),outer);
+    }
+    // The limit in the second copy can reopen a smaller point through
+    // the fixed first copy. Check the position of each returned summand.
+    for(const [matrix,normal,extended] of [
+        ['0 111 211 31 211 21 321 421 51 111 211 31 211',
+            'ψ(Ω_{ψ_{α}(D·α·ω)+Ω_{Ω_{ψ_{α}(D·α)+1}}})',
+            'ψ(Ω_{ψ_{α}(D·α·ω)+ψ_{α}(D·α·2)}+ψ_{α}(D·α·2)·Ω_{ψ_{α}(D·α)+1})'],
+        ['0 111 211 311 211 21 321 421 51 111 211 311 211',
+            'ψ(Ω_{I_{ω^{2}}+I_{ω·2}})',
+            'ψ(Ω_{I_{ω^{2}}+I_{ω·2}}+I_{ω·2}·Ω_{I_{ω}+1})']
+    ]) {
+        const top=api.fromBMS(matrix),a=api.parseMatrix(matrix);
+        for(const [fn,mode] of modes) {
+            let previous;
+            for(const n of [0,1,2,3,16,32]) {
+                const text=api.print(api.fundamental(top,n,mode));
+                const child=api.printMatrix(BM4[fn](a,n));
+                assert.equal(api.toProjection(child),text);
+                assert.equal(api.toBMS(text),child);
+                if(n===1 && mode!=='short')assert.equal(text,mode==='normal' ? normal : extended);
+                if(previous)assert.equal(oldCompare(oldParse(previous),oldParse(text)),-1);
+                assert.equal(oldCompare(oldParse(text),oldParse(api.print(top))),-1);
+                previous=text;
+            }
+        }
+    }
     // A final return reopens the index. A separate summand first
     // restores the preceding argument at the next ordinary point.
     for(const [prefix,offset,copy] of [
@@ -1113,7 +1180,13 @@ function* all(length,tree=[]) {
             for(const r of path.reverse()) {
                 const family=r<0 ? 0 : tree[r].level[2]+1;
                 const next=[...tree,{p,q,r,level:[depth,height,family]}];
-                if(B.check(next).ok)yield* all(length,next);
+                const traced=B.check(next),fast=B.recognize(next);
+                assert.equal(fast.ok,traced.ok);
+                if(traced.ok)yield* all(length,next);
+                else {
+                    assert.equal(fast.column,traced.column);
+                    assert.deepEqual(fast.bound,traced.bound);
+                }
             }
         }
         if(!i)break;

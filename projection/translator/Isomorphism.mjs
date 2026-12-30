@@ -1,5 +1,5 @@
 import {Omega,upper,isZero,join,terms,unit,coefficient} from '../src/Ordinal.mjs';
-import {after,append,apply,atStart,body,comparePoints,isTop,name} from '../src/Binding.mjs';
+import {after,append,apply,atStart,body,comparePoints,scopeBelow,isTop,name} from '../src/Binding.mjs';
 import {boundary,parseMatrix,readStandard,isBoundary} from './Matrix.mjs';
 import {withSourceSize} from '../src/Spelling.mjs';
 
@@ -67,8 +67,7 @@ export function columnsOf(x) {
             layer.remaining=undefined;
             layer.at++;
         }
-        let source=layer.outer;
-        while(source && comparePoints(source.point,point)>=0)source=source.outer;
+        const source=scopeBelow(layer.outer,point);
         const height=source ? source.height+1 : 0;
         if(source ? comparePoints(after(source.point,point.level),point)!==0 : !atStart(point))
             throw new SyntaxError('第 '+(result.length+1)+' 次投影的下标不在作用域内');
@@ -78,7 +77,7 @@ export function columnsOf(x) {
         if(col.length===1 && !layer.depth)col.pop();
         result.push(col);
         const args=terms(body(call));
-        if(args.length)jobs.push({args,at:0,depth:layer.depth+1,outer:{point,height,outer:source}});
+        if(args.length)jobs.push({args,at:0,depth:layer.depth+1,outer:{point,height,scope:source}});
     }
     return result;
 }

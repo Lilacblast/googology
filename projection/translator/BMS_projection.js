@@ -1,4 +1,4 @@
-// BMS 与投影互译 v4.4.3
+// BMS 与投影互译 v4.4.4
 var BMSProjection = (() => {
   var __defProp = Object.defineProperty;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -111,7 +111,7 @@ var BMSProjection = (() => {
       }
     }
   }
-  function scan(length, relation, visit) {
+  function scan(length, relation, visit, target) {
     if (!length) return { ok: true, tree: [] };
     const a = diagonal(length - 1);
     let j = 0;
@@ -123,6 +123,16 @@ var BMSProjection = (() => {
         continue;
       }
       a.length = j + 1;
+      if (target && !visit) {
+        const x = a[j], goal = target[j].level;
+        if (x.q >= 0 && x.level[0] > goal[0]) {
+          a.pop();
+          put(a, x.p, none, none);
+        } else if (x.r >= 0 && x.level[1] > goal[1]) {
+          a.pop();
+          put(a, x.p, x.q, none);
+        }
+      }
       const root2 = cut(a[j]);
       const copies = root2 < 0 ? 0 : Math.ceil((length - j) / (j - root2));
       if (visit) visit(j, root2, copies, a[j]);
@@ -137,11 +147,8 @@ var BMSProjection = (() => {
     }
     return { ok: true, tree: a };
   }
-  function check(t) {
-    const events = [];
-    const result = scan(t.length, (x, j) => cmp(x, t[j]), (i, h, n) => events.push([i, h, n]));
-    if (result.ok) return { ok: true, events };
-    return { ...result, goal: t[result.column - 1].level, events };
+  function recognize(t, visit) {
+    return scan(t.length, (x, j) => cmp(x, t[j]), visit, t);
   }
 
   // Matrix.mjs
@@ -210,7 +217,7 @@ var BMSProjection = (() => {
       const row = error.message.includes("q=") ? 2 : error.message.includes("r=") ? 3 : 1;
       throw new SyntaxError("第 " + col + " 列 " + compact(a[col - 1]) + " 的第 " + row + " 行找不到对应父列", { cause: error });
     }
-    const r = check(tree);
+    const r = recognize(tree);
     if (!r.ok) throw new SyntaxError("第 " + r.column + " 列 " + compact(a[r.column - 1]) + " 不标准，" + (r.bound ? "此前缀允许的最大列是 " + compact(normalize(r.bound)) : "此前缀不能继续延长"));
     return tree;
   }
@@ -330,12 +337,13 @@ var BMSProjection = (() => {
       const visible = key && key !== minimalTicket && scopeOrder(key, result) >= 0;
       const sameRange = visible && side === key.side && band === key.band && above === key.above && label.tag === key.label.tag && originKind(label) === originKind(key.label);
       const inherit2 = sameRange && scopeOrder(key.excluded, result) < 0;
+      const covered = inherit2 && key.label === label && key.upper && key.upper === node.lower?.frame && !node.lower.args.some(relevant);
       const previous = stack.length;
       if (visible && !inherit2) {
         if (relevant(key.body) && !memo.has(key.body)) stack.push(key.body);
         if (key.rest && !memo.has(key.rest)) stack.push(key.rest);
       }
-      if (relevant(node.lower) && !memo.has(node.lower)) stack.push(node.lower);
+      if (!covered && relevant(node.lower) && !memo.has(node.lower)) stack.push(node.lower);
       if (node.args) {
         for (const arg of node.args) if (relevant(arg) && !memo.has(arg)) stack.push(arg);
       }
@@ -351,7 +359,7 @@ var BMSProjection = (() => {
         }
       } else if (key && key !== minimalTicket) omit(key);
       if (node.args) for (const arg of node.args) max = stronger(max, memo.get(arg), frameOrders);
-      memo.set(node, stronger(max, memo.get(node.lower), frameOrders));
+      memo.set(node, covered ? max : stronger(max, memo.get(node.lower), frameOrders));
       stack.pop();
     }
     result.upper = memo.get(body2);
@@ -1282,6 +1290,20 @@ var BMSProjection = (() => {
     }
     return Math.sign(left.length - right.length);
   }
+  function scopeBelow(node, point3, compare5 = comparePoints, field = "point") {
+    if (!node || compare5(node[field], point3) < 0) return node;
+    let path;
+    for (; ; ) {
+      if (node.jump && compare5(node.jump[field], point3) >= 0) node = node.jump;
+      const next2 = node.scope;
+      if (!next2 || compare5(next2[field], point3) < 0) {
+        if (path) for (const step of path) step.jump = node;
+        return next2;
+      }
+      (path ??= []).push(node);
+      node = next2;
+    }
+  }
   var successors = /* @__PURE__ */ new WeakMap();
   function indexedPoint(level, head, n) {
     return { kind: "point", level, index: head ? join([head, n]) : n };
@@ -1518,10 +1540,7 @@ var BMSProjection = (() => {
     const s = name(t), marker = s.level > 1, depth = parent.depth + 1;
     const first4 = prev && !prev.marker && prev.scope && (marker && scope2 === parent && prev.scope === parent || !scope2 && isZero(body(t)) && parent.marker);
     const leaf = exposedEnd(t, ends);
-    let origin2 = parent;
-    if (leaf?.level === 1)
-      while (origin2 && comparePoints(origin2.point, leaf) >= 0) origin2 = origin2.scope;
-    else origin2 = void 0;
+    const origin2 = leaf?.level === 1 ? scopeBelow(parent, leaf) : void 0;
     if (marker && scope2 === parent && origin2 === parent) return copies;
     const inner = origin2 && depth > origin2.depth + 1;
     const last2 = origin2 && (inner ? !next2 || next2.depth <= origin2.depth + 1 : depth === origin2.depth + 1 && (marker || next2?.depth === depth && next2.marker));
@@ -1546,8 +1565,7 @@ var BMSProjection = (() => {
       }
       const t = state.args[state.at], u = unit(t), point3 = name(u);
       const parent = state.parent, depth = stack.length - 1, marker = point3.level > 1;
-      let scope2 = parent;
-      while (scope2 && comparePoints(scope2.point, point3) >= 0) scope2 = scope2.scope;
+      const scope2 = scopeBelow(parent, point3);
       const sibling = state.args[state.at + 1];
       let next2 = sibling ? { depth, marker: name(unit(sibling)).level > 1 } : state.next;
       let copies = coefficient(t);
@@ -1586,8 +1604,7 @@ var BMSProjection = (() => {
     for (const { point: point3, depth, copies = 1n } of calls) {
       if (depth > open2.length) throw new SyntaxError("投影式缺少外层调用");
       while (open2.length > depth) close2();
-      let scope2 = open2.at(-1);
-      while (scope2 && comparePoints(scope2.point, point3) >= 0) scope2 = scope2.scope;
+      const scope2 = scopeBelow(open2.at(-1), point3);
       const expected = scope2 ? after(scope2.point, point3.level) : Omega;
       if (comparePoints(point3, expected)) throw new SyntaxError("下标无法在当前作用域生成");
       open2.push({ point: point3, args: [], scope: scope2, copies });
@@ -1655,8 +1672,7 @@ var BMSProjection = (() => {
         layer.remaining = void 0;
         layer.at++;
       }
-      let source2 = layer.outer;
-      while (source2 && comparePoints(source2.point, point3) >= 0) source2 = source2.outer;
+      const source2 = scopeBelow(layer.outer, point3);
       const height = source2 ? source2.height + 1 : 0;
       if (source2 ? comparePoints(after(source2.point, point3.level), point3) !== 0 : !atStart(point3))
         throw new SyntaxError("第 " + (result.length + 1) + " 次投影的下标不在作用域内");
@@ -1666,7 +1682,7 @@ var BMSProjection = (() => {
       if (col.length === 1 && !layer.depth) col.pop();
       result.push(col);
       const args = terms(body(call3));
-      if (args.length) jobs.push({ args, at: 0, depth: layer.depth + 1, outer: { point: point3, height, outer: source2 } });
+      if (args.length) jobs.push({ args, at: 0, depth: layer.depth + 1, outer: { point: point3, height, scope: source2 } });
     }
     return result;
   }
@@ -2187,6 +2203,11 @@ var BMSProjection = (() => {
     if (compare(v, inaccessible) < 0) return point(1, v);
     if (compare(v, square) < 0) return project(inaccessible, v);
     if (compare(v, alpha) < 0) return point(1, v);
+    if (compare(v, edge) < 0) {
+      const [high, low] = split(v, alpha);
+      const start = project(alpha, times(edge, high));
+      return isZero(low) ? start : point(1, add(start, low));
+    }
     for (const rec of critical) {
       if (compare(v, rec.increment) < 0) continue;
       const { quotient, rest: rest2 } = divide(v, rec.increment);
@@ -2258,6 +2279,13 @@ var BMSProjection = (() => {
     const p = at(v);
     return p.kind === "point" && p.level === 1 ? p.index : p;
   }
+  function indexTail(v, index2, absolute) {
+    if (compare(index2, alpha) >= 0) return;
+    const start = location(v);
+    if (compare(index2, start) <= 0) return;
+    const tail2 = difference(start, index2);
+    if (compare(absolute, v) < 0 || !same(tail2, index2)) return tail2;
+  }
   function split(t, threshold) {
     const a = terms(t);
     let i = 0;
@@ -2267,18 +2295,17 @@ var BMSProjection = (() => {
     return [join(a.slice(0, i)), join(a.slice(i))];
   }
   function structure(nodes) {
+    const path = [];
     for (const x of nodes) {
+      path[x.depth] = x;
       const next2 = nodes[x.i + 1];
       if (x.marker || !x.scope || !next2) continue;
       if (next2.scope === x.scope && next2.parent === x.scope && next2.marker) x.up = next2;
       else if (next2.depth > x.scope.depth + 1) {
-        let y = x;
-        while (y.parent !== x.scope) y = y.parent;
+        const y = path[x.scope.depth + 1];
         if (y.marker && y.scope === x.scope) {
           x.up = y;
-          let t = x;
-          while (t.parent !== y) t = t.parent;
-          if (t.marker) x.chain = true;
+          if (path[y.depth + 1].marker) x.chain = true;
         }
       }
       if (x.up && !x.chain) x.up.used = true;
@@ -2332,8 +2359,7 @@ var BMSProjection = (() => {
       const d = x.marker ? marker(x) : x.up ? marker(x.up, x.chain ? x : void 0) : one;
       return x.v = add(v, d);
     }
-    function value(x, end) {
-      if (x.val && !end) return x.val;
+    function begin(x, end) {
       const v = index2(x);
       bindIndex(x, v, x.chain);
       const loc = location(v, x);
@@ -2342,18 +2368,33 @@ var BMSProjection = (() => {
         const next2 = x.kids[i];
         if (nodes[next2.i - 1].up === next2) marker(next2);
       }
-      let a = zero;
-      for (const k of x.kids) if (!k.skip && !(k.marker && x.marker) && (!end || k.i <= end.i)) {
-        const y = value(k, end);
-        if (compare(y.x, x.base ? point(1, loc) : at(v)) > 0 && compare(y.a, a) > 0) {
-          const [h, l] = split(y.a, y.s);
-          a = isZero(l) ? h : add(h, y.x);
-          if (k.copies > 1n) a = add(a, times(y.x, natural(k.copies - 1n)));
-        } else a = add(a, repeat(k, y.x, end));
+      return { node: x, v, loc, s, a: zero, next: 0 };
+    }
+    function include(parent, k, y, end) {
+      const { node, loc, v, a } = parent;
+      if (compare(y.x, node.base ? point(1, loc) : at(v)) > 0 && compare(y.a, a) > 0) {
+        const [h, l] = split(y.a, y.s);
+        parent.a = isZero(l) ? h : add(h, y.x);
+        if (k.copies > 1n) parent.a = add(parent.a, times(y.x, natural(k.copies - 1n)));
+      } else parent.a = add(a, repeat(k, y.x, end));
+    }
+    function value(x, end) {
+      if (x.val && !end) return x.val;
+      const stack = [begin(x, end)];
+      for (; ; ) {
+        const top = stack.at(-1), k = top.node.kids[top.next++];
+        if (k && (!end || k.i <= end.i)) {
+          if (k.skip || k.marker && top.node.marker) continue;
+          if (k.val && !end) include(top, k, k.val, end);
+          else stack.push(begin(k, end));
+          continue;
+        }
+        const { node, a, s, v } = stack.pop();
+        const r = { a, s, v, x: project(s, a) };
+        if (!end) node.val = r;
+        if (!stack.length) return r;
+        include(stack.at(-1), node, r, end);
       }
-      const r = { a, s, v, x: project(s, a) };
-      if (!end) x.val = r;
-      return r;
     }
     return value(nodes[0]).x;
   }
@@ -2374,15 +2415,20 @@ var BMSProjection = (() => {
     const items = terms(index2);
     if (!items.length) return index2;
     const h = unit(items[0]);
+    function suffix() {
+      if (coefficient(items[0]) > 0xffffffffn)
+        throw new RangeError("还原 Ω 下标所需的作用域数超过 JS 数组长度");
+      return difference(h, index2);
+    }
     if (h.kind === "indexed") {
       if (scope2?.base && foldedStep(ownerOf(scope2, h), h)) return index2;
       const fac = critical.find((r) => r.name === h.name)?.increment ?? enumerationFactor(h.name, alpha, edge);
-      if (fac) return add(unfoldEnumeration(h, fac), join(items.slice(1)));
+      if (fac) return add(unfoldEnumeration(h, fac), suffix());
     }
     if (h.kind === "projection" && same(h.subscript, alpha) && compare(h.argument, edge) >= 0) {
       const { quotient, rest: rest2 } = divide(h.argument, edge);
-      if (isZero(rest2)) return add(removeFixed(quotient), join(items.slice(1)));
-      if (same(rest2, alpha) && !isZero(quotient)) return add(quotient, one, join(items.slice(1)));
+      if (isZero(rest2)) return add(removeFixed(quotient), suffix());
+      if (same(rest2, alpha) && !isZero(quotient)) return add(quotient, one, suffix());
     }
     return index2;
   }
@@ -2424,6 +2470,7 @@ var BMSProjection = (() => {
     function emit(p, q, z, v, step, copies = 1n) {
       const point3 = q ? after(q.point, z ? 2 : 1) : Omega;
       const o = { parent: p, scope: q, point: point3, copies, marker: z, v, step, depth: p ? p.depth + 1 : 0 };
+      if (!z && q && p !== q) q.lastReturn = Math.max(q.lastReturn ?? -1, result.length);
       result.push(o);
       return o;
     }
@@ -2449,19 +2496,23 @@ var BMSProjection = (() => {
             while (root2.marker) root2 = root2.scope;
             if (root2.bound && compare(v, root2.bound) < 0) {
               root2 = ownerOf(root2, v);
-              write(a, root2.base, body2, true, root2.cut, n, true);
-            } else write(a, add(root2.v, d), body2, true, d, n, true);
+              writeDigit(a, root2.base, body2, root2.cut, n, true);
+            } else writeDigit(a, add(root2.v, d), body2, d, n, true);
           } else {
             let local = v;
             if (q?.base && compare(top, alpha) >= 0) {
               const owner = ownerOf(q, top);
               local = addressAt(owner, v);
             }
-            if (q && !q.base && compare(q.v, inaccessible) >= 0 && indexHead(top)?.name === "OFP") {
-              const start = location(q.v);
-              if (compare(top.index, start) > 0) local = add(q.v, difference(start, top.index));
+            if (indexHead(top)?.name === "OFP") {
+              for (let scope2 = q; scope2 && !scope2.base && compare(scope2.v, inaccessible) >= 0; scope2 = scope2.scope) {
+                const tail2 = indexTail(scope2.v, top.index, v);
+                if (!tail2) continue;
+                local = add(scope2.v, tail2);
+                break;
+              }
             }
-            const leaf = write(a, local, body2, true, d, n);
+            const leaf = writeDigit(a, local, body2, d, n);
             if (leaf.relay) {
               if (leaf.scope === q) block.deferred = true;
               const closed2 = cut2(add(carried, at(d)));
@@ -2502,7 +2553,7 @@ var BMSProjection = (() => {
       if (decorated) {
         while (q && q.marker) q = q.scope;
       } else if (p.marker) q = p.scope;
-      while (q && compare(q.v, v) >= 0) q = q.scope;
+      q = scopeBelow(q, v, compare, "v");
       if (!q) throw new RangeError("下标 " + print(v) + " 没有可引用的投影点");
       const delta = difference(q.v, v);
       let step = unit(terms(delta)[0]);
@@ -2512,7 +2563,7 @@ var BMSProjection = (() => {
       }
       return { scope: q, step, v: add(q.v, step), marker: !isOne(step) && p === q };
     }
-    function write(p, v, body2, decorated = false, cut2, copies = 1n, self2 = false) {
+    function open2(p, v, body2, decorated = false, cut2, copies = 1n, self2 = false) {
       const a = pick(p, v, decorated);
       const returns = decorated && !self2 && a.scope === p.scope && !p.scope?.base && !isZero(v) && !isOne(a.step) && !isZero(body2);
       const relay = returns || !same(a.v, v);
@@ -2528,9 +2579,12 @@ var BMSProjection = (() => {
       if (o.marker) {
         digits2(o);
         o.hasBody = !isZero(body2);
-        if (o.deferred) return o;
       } else if (!isZero(v) && !isOne(a.step)) pending.push([o, result.length]);
-      list(o, body2);
+      return o;
+    }
+    function writeDigit(p, v, body2, cut2, copies, self2) {
+      const o = open2(p, v, body2, true, cut2, copies, self2);
+      if (!o.deferred && !o.relay && !isZero(body2)) list(o, body2);
       return o;
     }
     function visibleBound({ v, scope: scope2 }) {
@@ -2562,8 +2616,19 @@ var BMSProjection = (() => {
         last2.relay = true;
       }
     }
-    function list(parent, body2, from = 0) {
-      if (isZero(body2)) return;
+    function list(parent, body2) {
+      const stack = [entries(parent, body2)];
+      while (stack.length) {
+        const { done, value: value2 } = stack.at(-1).next();
+        if (done) stack.pop();
+        else if (value2) stack.push(value2);
+      }
+    }
+    function child2(p, v, body2, copies = 1n, owner) {
+      const o = open2(p, v, body2, false, owner?.cut, copies, !!owner);
+      if (!o.deferred && !isZero(body2)) return entries(o, body2);
+    }
+    function* entries(parent, body2, from = 0) {
       const base2 = result.length;
       const xs = terms(body2);
       let nested2 = false, restored;
@@ -2575,17 +2640,17 @@ var BMSProjection = (() => {
           let owner = ownerOf(parent, top);
           if (same(v, owner.start)) {
             while (owner.scope?.base && same(owner.base, owner.scope.base)) owner = owner.scope;
-            write(parent, owner.base, inner, false, owner.cut, n, true);
+            yield child2(parent, owner.base, inner, n, owner);
             continue;
           }
           v = addressAt(owner, v);
         } else if (parent && compare(parent.v, inaccessible) >= 0 && compare(top, at(parent.v)) > 0) {
-          if (top.level === 1 && compare(top.index, location(parent.v)) > 0) {
-            v = add(parent.v, difference(location(parent.v), top.index));
-          } else if (top.kind === "indexed" && top.name === "I" && compare(top.index, location(parent.v)) > 0) {
-            v = add(parent.v, times(edge, difference(location(parent.v), top.index)));
+          const isI = top.kind === "indexed" && top.name === "I";
+          if (top.level === 1 || isI) {
+            const tail3 = indexTail(parent.v, top.index, v);
+            if (tail3) v = add(parent.v, isI ? times(edge, tail3) : tail3);
           }
-          if (top.kind === "indexed" && top.name === "I" && same(v, add(parent.v, edge))) v = add(parent.v, top);
+          if (isI && same(v, add(parent.v, edge))) v = add(parent.v, top);
         }
         if (parent && !parent.base) {
           if (compare(parent.v, alpha) >= 0 && compare(v, parent.v) < 0) {
@@ -2606,18 +2671,18 @@ var BMSProjection = (() => {
           if (isZero(h)) throw new RangeError("无法提取 " + print(t) + " 在当前投影层的高项");
           if (!first4 || compare(unit(first4), project(visibleBound(a), h)) <= 0) {
             const start = result.length;
-            write(parent, a.v, h);
+            yield child2(parent, a.v, h);
             if (h === body2) restored = { start, end: result.length, v: a.v };
           }
           const next2 = xs.length - terms(rest2).length;
           if (next2 <= i) throw new RangeError("高项未包含当前项 " + print(t));
           i = next2 - 1;
-        } else write(parent, v, inner, false, void 0, n);
+        } else yield child2(parent, v, inner, n);
         if (parent && !parent.marker) finishIndex(parent, n > 1n ? t : xs[i + 1]);
       }
       if (!parent || parent.marker) return;
       let tail2;
-      for (let i = base2; i < result.length; i++) {
+      for (let i = base2; i < result.length && i <= (parent.lastReturn ?? -1); i++) {
         const col = result[i];
         if (col.marker || col.scope !== parent || col.parent === parent) continue;
         const inner = !col.relay && !isOne(col.step);
@@ -2635,24 +2700,25 @@ var BMSProjection = (() => {
         } else if (!col.relay && !(y?.marker && y.parent === parent) && !(root2.marker && y?.depth > root2.depth)) continue;
         const [h, rest2] = split(body2, visibleBound(col));
         if (isZero(h)) throw new RangeError("无法在 " + print(body2) + " 中恢复换层所需的高项");
-        const across = col.across;
+        const across = col.across && (col.parent.scope === parent || compare(col.step, root2.step) >= 0);
         if (!across) for (let x = col; x !== parent; x = x.parent) x.copies = 1n;
-        const reuse = !across && tail2 === void 0 && h === body2 && restored?.start === i + 1 && restored.end === result.length && unit(restored.v) === unit(col.v) && coefficient(restored.v) === coefficient(col.v);
+        const reuse = !across && tail2 === void 0 && h === body2 && restored?.start === i + 1 && restored.end === result.length && same(restored.v, col.v);
         if (!reuse) {
           result.length = across ? result.indexOf(root2) : i + 1;
           while (pending.length && pending.at(-1)[1] > result.length) pending.pop();
           const first4 = terms(rest2)[0];
-          if (!first4 || compare(unit(first4), project(visibleBound(col), h)) <= 0) write(parent, col.v, h);
+          if (!first4 || compare(unit(first4), project(visibleBound(col), h)) <= 0) yield child2(parent, col.v, h);
         }
         tail2 = xs.length - terms(rest2).length;
         if (!nested2 || across || !result[i + 1]?.marker || result[i + 1].parent !== parent || compare(col.step, root2.step) >= 0) break;
       }
-      if (tail2 !== void 0 && tail2 < xs.length) list(parent, body2, tail2);
+      if (tail2 !== void 0 && tail2 < xs.length) yield entries(parent, body2, tail2);
     }
     list(void 0, value);
     while (pending.length) {
       const [x, k] = pending.pop();
       const y = result[k];
+      if (y && y.depth > x.scope.depth + 2) continue;
       let root2 = x, branch, slot = x;
       while (root2.parent !== x.scope) {
         branch = root2;
@@ -3814,8 +3880,7 @@ var BMSProjection = (() => {
         append2(parts2, multiple(u, x.n));
         continue;
       }
-      let scope2 = parent;
-      while (scope2 && comparePoints(scope2.point, s) >= 0) scope2 = scope2.scope;
+      const scope2 = scopeBelow(parent, s);
       const expected = scope2 ? after(scope2.point, s.level) : Omega;
       if (comparePoints(expected, s)) invalid3();
       x.scope = scope2;
@@ -6792,11 +6857,14 @@ var BMSProjection = (() => {
     return text;
   }
   function fundamental3(x, n, variant = "normal") {
-    return isClosed(x) ? withSourceSize(fundamental2(x, n, variant), sourceSize(x)) : fundamental(x, n, variant);
+    if (!isClosed(x)) return fundamental(x, n, variant);
+    const child2 = fundamental2(x, n, variant);
+    const copies = n < 4294967295 && isLimit2(x) ? n + 1 : 0;
+    return withSourceSize(child2, sourceSize(x) + copies);
   }
 
   // ../src/Version.mjs
-  var version = "4.4.3";
+  var version = "4.4.4";
 
   // Translator.mjs
   function compare4(a, b) {

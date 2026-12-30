@@ -26,6 +26,23 @@ export function comparePoints(a,b) {
     return Math.sign(left.length-right.length);
 }
 
+// Scopes increase strictly from the outside in. A previous search can
+// skip the same interval if its outermost skipped point is still too high.
+export function scopeBelow(node,point,compare=comparePoints,field='point') {
+    if(!node || compare(node[field],point)<0)return node;
+    let path;
+    for(;;) {
+        if(node.jump && compare(node.jump[field],point)>=0)node=node.jump;
+        const next=node.scope;
+        if(!next || compare(next[field],point)<0) {
+            if(path)for(const step of path)step.jump=node;
+            return next;
+        }
+        (path??=[]).push(node);
+        node=next;
+    }
+}
+
 const successors=new WeakMap();
 function indexedPoint(level,head,n) {
     return {kind:'point',level,index:head ? join([head,n]) : n};

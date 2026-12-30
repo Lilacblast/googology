@@ -1,4 +1,4 @@
-import {decode, check} from './Scoped.mjs';
+import {decode, recognize} from './Scoped.mjs';
 
 export const boundary=[[],[1,1,1,1]];
 
@@ -70,7 +70,7 @@ export function readStandard(a) {
         const row=error.message.includes('q=') ? 2 : error.message.includes('r=') ? 3 : 1;
         throw new SyntaxError('第 '+col+' 列 '+compact(a[col-1])+' 的第 '+row+' 行找不到对应父列',{cause:error});
     }
-    const r=check(tree);
+    const r=recognize(tree);
     if (!r.ok) throw new SyntaxError('第 '+r.column+' 列 '+compact(a[r.column-1])+' 不标准，'+
         (r.bound ? '此前缀允许的最大列是 '+compact(normalize(r.bound)) : '此前缀不能继续延长'));
     return tree;

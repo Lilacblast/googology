@@ -131,12 +131,17 @@ function makeFrame(body,label,band,above,rest,side=false) {
             label.tag===key.label.tag && originKind(label)===originKind(key.label);
         // All previously omitted paths still stop before their first hidden key.
         const inherit=sameRange && scopeOrder(key.excluded,result)<0;
+        // At the identical threshold, an inherited frame already includes
+        // its maximal dependency. Walking that same lower chain at every
+        // power would visit all pairs of layers in an iterated projection.
+        const covered=inherit && key.label===label && key.upper &&
+            key.upper===node.lower?.frame && !node.lower.args.some(relevant);
         const previous=stack.length;
         if (visible && !inherit) {
             if (relevant(key.body) && !memo.has(key.body)) stack.push(key.body);
             if (key.rest && !memo.has(key.rest)) stack.push(key.rest);
         }
-        if (relevant(node.lower) && !memo.has(node.lower)) stack.push(node.lower);
+        if (!covered && relevant(node.lower) && !memo.has(node.lower)) stack.push(node.lower);
         if (node.args) for (const arg of node.args) if (relevant(arg) && !memo.has(arg)) stack.push(arg);
         if (stack.length!==previous) continue;
         let max;
@@ -150,7 +155,7 @@ function makeFrame(body,label,band,above,rest,side=false) {
             }
         } else if (key && key!==minimalTicket) omit(key);
         if (node.args) for (const arg of node.args) max=stronger(max,memo.get(arg),frameOrders);
-        memo.set(node,stronger(max,memo.get(node.lower),frameOrders));
+        memo.set(node,covered ? max : stronger(max,memo.get(node.lower),frameOrders));
         stack.pop();
     }
     result.upper=memo.get(body);

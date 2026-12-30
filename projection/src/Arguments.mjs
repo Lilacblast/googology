@@ -1,5 +1,5 @@
 import * as O from './Ordinal.mjs';
-import {apply,after,isTop,comparePoints,append,compare as compareCalls} from './Binding.mjs';
+import {apply,after,isTop,comparePoints,scopeBelow,append,compare as compareCalls} from './Binding.mjs';
 import {occurrences} from './Spelling.mjs';
 import {D,second,edge,self,base,exponent,factor,call,power,compare,sum} from './Parameters.mjs';
 
@@ -170,8 +170,7 @@ function decode(value,asPowers) {
             append(parts,O.multiple(u,x.n));
             continue;
         }
-        let scope=parent;
-        while(scope && comparePoints(scope.point,s)>=0)scope=scope.scope;
+        const scope=scopeBelow(parent,s);
         const expected=scope ? after(scope.point,s.level) : O.Omega;
         if(comparePoints(expected,s))invalid();
         x.scope=scope;
