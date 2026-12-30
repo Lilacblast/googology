@@ -1,4 +1,4 @@
-# BMS 与投影互译 v4.4.2
+# BMS 与投影互译 v4.4.3
 
 [在线使用互译器](https://lilacblast.github.io/googology/projection/)，或下载 [BMS_projection.html](BMS_projection.html) 离线打开。在左侧输入，点击双向箭头可把结果送回输入框。可复制投影纯文本、LaTeX、BMS 简写或完整矩阵。页面自带计算代码，离线可用。导入 ne-rewritten 展开投影请用独立的 [Projection.import.js](../Projection.import.js)。
 

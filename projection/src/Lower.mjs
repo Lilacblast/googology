@@ -445,7 +445,7 @@ export function expandIndices(value) {
         if (O.isZero(body)) return;
         const base = result.length;
         const xs = O.terms(body);
-        let nested = false;
+        let nested = false, restored;
         for (let i = from; i < xs.length; i++) {
             const t = O.unit(xs[i]), n = O.coefficient(xs[i]);
             const top = O.baseOf(t);
@@ -484,7 +484,11 @@ export function expandIndices(value) {
             if (O.compare(a.v, v) < 0) {
                 const [h, rest] = split(body, visibleBound(a)), first = O.terms(rest)[0];
                 if (O.isZero(h)) throw new RangeError("无法提取 " + print(t) + " 在当前投影层的高项");
-                if (!first || O.compare(O.unit(first), O.project(visibleBound(a), h)) <= 0) write(parent, a.v, h);
+                if (!first || O.compare(O.unit(first), O.project(visibleBound(a), h)) <= 0) {
+                    const start = result.length;
+                    write(parent, a.v, h);
+                    if (h === body) restored = { start, end:result.length, v:a.v };
+                }
                 const next = xs.length - O.terms(rest).length;
                 if (next <= i) throw new RangeError("高项未包含当前项 " + print(t));
                 i = next - 1;
@@ -516,10 +520,17 @@ export function expandIndices(value) {
             if (O.isZero(h)) throw new RangeError("无法在 " + print(body) + " 中恢复换层所需的高项");
             const across = col.across;
             if (!across) for (let x = col; x !== parent; x = x.parent) x.copies = 1n;
-            result.length = across ? result.indexOf(root) : i + 1;
-            while (pending.length && pending.at(-1)[1] > result.length) pending.pop();
-            const first = O.terms(rest)[0];
-            if (!first || O.compare(O.unit(first), O.project(visibleBound(col), h)) <= 0) write(parent, col.v, h);
+            // The cut can point directly at the complete prefix just written
+            // in this scope. Replaying it doubles the work at every return.
+            const reuse = !across && tail === undefined && h === body &&
+                restored?.start === i + 1 && restored.end === result.length &&
+                O.unit(restored.v) === O.unit(col.v) && O.coefficient(restored.v) === O.coefficient(col.v);
+            if (!reuse) {
+                result.length = across ? result.indexOf(root) : i + 1;
+                while (pending.length && pending.at(-1)[1] > result.length) pending.pop();
+                const first = O.terms(rest)[0];
+                if (!first || O.compare(O.unit(first), O.project(visibleBound(col), h)) <= 0) write(parent, col.v, h);
+            }
             tail = xs.length - O.terms(rest).length;
             // The new marker may itself contain a smaller unfinished index.
             if (!nested || across || !result[i + 1]?.marker || result[i + 1].parent !== parent ||

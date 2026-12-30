@@ -221,6 +221,19 @@ for(const api of [Q,bundled]) {
             assert.equal(api.toBMS(result),sum);
         }
     }
+    // These returns repeat the entire prefix. Building the same suffix
+    // twice per step would take exponentially many calls.
+    const nestedIndexMatrix=api.parseMatrix('0 111 211 31 21 321 421 51 111 211 31 111 211');
+    for(const [method,variant,text] of [
+        ['FS','normal','ψ(Ω_{ψ_{α}(D·α)+Ω_{Ω_{ω·33}}})'],
+        ['FS_short','short','ψ(Ω_{ψ_{α}(D·α)+Ω_{Ω_{ω·32}}})'],
+        ['FS_alter','alter','ψ(Ω_{ψ_{α}(D·α)+Ω_{Ω_{ω·33}}}+Ω_{ω·33}·Ω_{ω·32+1})']
+    ]) {
+        const matrix=api.printMatrix(BM4[method](nestedIndexMatrix,32));
+        assert.equal(api.print(api.fundamental(api.fromBMS(nestedIndexMatrix),32,variant)),text);
+        assert.equal(api.toProjection(matrix),text);
+        assert.equal(api.toBMS(text),matrix);
+    }
     const compressed='ψ(ψ_{α}(D·ψ_{Ω_{2}}(0))·100000000000000000000)';
     assert.equal(api.print(api.readClosed(compressed)),compressed);
     assert.throws(()=>api.toColumns(compressed),/数组长度/);

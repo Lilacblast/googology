@@ -1,4 +1,4 @@
-// 有限阶投影 v4.4.2，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
+// 有限阶投影 v4.4.3，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
 (() => {
   // src/Ordinal.mjs
   var number = (value) => ({ kind: "number", value });
@@ -2296,7 +2296,7 @@
       if (isZero(body2)) return;
       const base2 = result.length;
       const xs = terms(body2);
-      let nested2 = false;
+      let nested2 = false, restored;
       for (let i = from; i < xs.length; i++) {
         const t = unit(xs[i]), n = coefficient(xs[i]);
         const top = baseOf(t);
@@ -2334,7 +2334,11 @@
         if (compare(a.v, v) < 0) {
           const [h, rest2] = split(body2, visibleBound(a)), first4 = terms(rest2)[0];
           if (isZero(h)) throw new RangeError("无法提取 " + print(t) + " 在当前投影层的高项");
-          if (!first4 || compare(unit(first4), project(visibleBound(a), h)) <= 0) write(parent, a.v, h);
+          if (!first4 || compare(unit(first4), project(visibleBound(a), h)) <= 0) {
+            const start = result.length;
+            write(parent, a.v, h);
+            if (h === body2) restored = { start, end: result.length, v: a.v };
+          }
           const next2 = xs.length - terms(rest2).length;
           if (next2 <= i) throw new RangeError("高项未包含当前项 " + print(t));
           i = next2 - 1;
@@ -2363,10 +2367,13 @@
         if (isZero(h)) throw new RangeError("无法在 " + print(body2) + " 中恢复换层所需的高项");
         const across = col.across;
         if (!across) for (let x = col; x !== parent; x = x.parent) x.copies = 1n;
-        result.length = across ? result.indexOf(root2) : i + 1;
-        while (pending.length && pending.at(-1)[1] > result.length) pending.pop();
-        const first4 = terms(rest2)[0];
-        if (!first4 || compare(unit(first4), project(visibleBound(col), h)) <= 0) write(parent, col.v, h);
+        const reuse = !across && tail2 === void 0 && h === body2 && restored?.start === i + 1 && restored.end === result.length && unit(restored.v) === unit(col.v) && coefficient(restored.v) === coefficient(col.v);
+        if (!reuse) {
+          result.length = across ? result.indexOf(root2) : i + 1;
+          while (pending.length && pending.at(-1)[1] > result.length) pending.pop();
+          const first4 = terms(rest2)[0];
+          if (!first4 || compare(unit(first4), project(visibleBound(col), h)) <= 0) write(parent, col.v, h);
+        }
         tail2 = xs.length - terms(rest2).length;
         if (!nested2 || across || !result[i + 1]?.marker || result[i + 1].parent !== parent || compare(col.step, root2.step) >= 0) break;
       }
@@ -6428,6 +6435,10 @@
     const lift2 = liftedContext(term);
     if (lift2) {
       const { stem, index, follow, copies } = lift2;
+      if (follow && !higherBranch(term)) {
+        const whole = checked(expected, () => print(compact(term)));
+        if (whole) return whole;
+      }
       const lifted = checked(expected, () => {
         const x = writeLifted(parseBound(print2(stem)), index, follow && parseBound(print2(follow)), copies);
         return x && print(x);
@@ -6529,7 +6540,7 @@
   }
 
   // src/Version.mjs
-  var version = "4.4.2";
+  var version = "4.4.3";
 
   // src/Projection.mjs
   register_notation({

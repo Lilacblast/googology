@@ -213,6 +213,12 @@ function candidateText(term,expected) {
     const lift=liftedContext(term);
     if(lift) {
         const {stem,index,follow,copies}=lift;
+        // A continuation can still refer to the enclosing Ω. Reading it
+        // alone can force each rebound prefix to be reconstructed twice.
+        if(follow && !higherBranch(term)) {
+            const whole=checked(expected,()=>Formula.print(compact(term)));
+            if(whole)return whole;
+        }
         const lifted=checked(expected,()=>{
             const x=writeLifted(parseBound(print(stem)),index,follow && parseBound(print(follow)),copies);
             return x && Formula.print(x);
