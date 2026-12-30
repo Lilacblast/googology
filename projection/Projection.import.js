@@ -1,4 +1,4 @@
-// 有限阶投影 v4.4.1，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
+// 有限阶投影 v4.4.2，至 ψ(ω-P) | ne-rewritten 自定义记号，直接导入本文件。
 (() => {
   // src/Ordinal.mjs
   var number = (value) => ({ kind: "number", value });
@@ -176,7 +176,7 @@
     }
     if (a.peak && !b.peak) return (yield [a.peak, b]) >= 0 ? 1 : -1;
     if (b.peak && !a.peak) return (yield [b.peak, a]) >= 0 ? -1 : 1;
-    while (a.tag === 2 && b.tag === 2) {
+    while (a.tag === b.tag && (a.tag === 2 || a.tag === pointTag(1) && !a.frame && !b.frame && !a.before && !b.before)) {
       a = a.args[0];
       b = b.args[0];
       const order2 = knownOrder(a, b, compared);
@@ -239,23 +239,22 @@
         }
         break;
       }
-      case "power": {
-        const powers2 = [];
+      case "power":
+      case "point": {
+        const layers = [];
         let current = x;
-        while (current.kind === "power" && !ranks.has(current)) {
-          powers2.push(current);
-          current = current.exponent;
+        while ((current.kind === "power" || current.kind === "point") && !ranks.has(current)) {
+          layers.push(current);
+          current = current.kind === "power" ? current.exponent : current.index;
         }
         result = normalRank(current);
-        while (powers2.length) {
-          result = rankNode(2, [result]);
-          ranks.set(powers2.pop(), result);
+        while (layers.length) {
+          const layer = layers.pop();
+          result = rankNode(layer.kind === "power" ? 2 : pointTag(layer.level), [result]);
+          ranks.set(layer, result);
         }
         break;
       }
-      case "point":
-        result = rankNode(pointTag(x.level), [normalRank(x.index)]);
-        break;
       case "indexed":
         result = rankNode(4 + family(x), [normalRank(x.index)]);
         break;
@@ -1447,6 +1446,9 @@
         if ((s[i] === "ω" || s[i] === "Ω") && s.startsWith("^{", i + 1) && closing[i + 2] === stop - 1) {
           shells.push({ base: s[i] === "ω" ? omega : Omega });
           i += 3;
+        } else if (families.includes(s[i]) && s.startsWith("_{", i + 1) && closing[i + 2] === stop - 1) {
+          shells.push({ level: families.indexOf(s[i]) + 1 });
+          i += 3;
         } else if (s[i] === "ψ") {
           const open2 = s.startsWith("_{", i + 1) ? closing[i + 2] + 1 : i + 1;
           if (s[open2] !== "(" || closing[open2] !== stop - 1) break;
@@ -1459,9 +1461,9 @@
       }
       let result2 = sum3();
       while (shells.length) {
-        const { base: base2, sub: sub2 } = shells.pop();
-        need(base2 ? "}" : ")");
-        result2 = base2 ? raise(base2, result2) : collapse3(sub2, result2);
+        const { base: base2, sub: sub2, level } = shells.pop();
+        need(sub2 ? ")" : "}");
+        result2 = level ? point(level, result2) : base2 ? raise(base2, result2) : collapse3(sub2, result2);
       }
       return result2;
     }
@@ -1776,6 +1778,31 @@
   }
 
   // src/Spelling.mjs
+  var sizes = /* @__PURE__ */ new WeakMap();
+  var sourceSize = (t) => sizes.get(t) ?? 0;
+  function withSourceSize(t, n) {
+    if (!n || n <= sourceSize(t) || t.kind === "number") return t;
+    sizes.set(t, n);
+    if (t.kind === "multiple") withSourceSize(t.unit, n);
+    if (t.kind === "sum") {
+      for (const part of t.terms) {
+        const root2 = unit(part), todo = [root2];
+        let needed = 0;
+        while (todo.length && needed <= n) {
+          for (const x of terms(body(todo.pop()))) {
+            const u = unit(x);
+            if (x.kind === "multiple" && name(u).level > 1) needed += Number(x.value);
+            if (!isZero(body(u))) todo.push(u);
+          }
+        }
+        if (needed && needed <= n) {
+          withSourceSize(root2, needed);
+          n -= needed;
+        }
+      }
+    }
+    return t;
+  }
   function exposedEnd(t, ends) {
     const path = [];
     while (!ends.has(t) && !isZero(body(t))) {
@@ -2041,6 +2068,10 @@
       bindIndex(x, v, x.chain);
       const loc = location(v, x);
       const s = point(1, successor(loc));
+      if (!end) for (let i = x.kids.length - 1; i > 0; i--) {
+        const next2 = x.kids[i];
+        if (nodes[next2.i - 1].up === next2) marker(next2);
+      }
       let a = zero;
       for (const k of x.kids) if (!k.skip && !(k.marker && x.marker) && (!end || k.i <= end.i)) {
         const y = value(k, end);
@@ -2324,9 +2355,9 @@
           root2 = root2.parent;
         }
         if (inner) {
-          if (compare(col.step, root2.step) >= 0) continue;
           const head = indexHead(col.step);
           if ((!head || compare(address(head), parent.v) <= 0) && !(y?.depth > root2.depth)) continue;
+          if (compare(col.step, root2.step) >= 0) continue;
         } else if (!col.relay && !(y?.marker && y.parent === parent) && !(root2.marker && y?.depth > root2.depth)) continue;
         const [h, rest2] = split(body2, visibleBound(col));
         if (isZero(h)) throw new RangeError("无法在 " + print(body2) + " 中恢复换层所需的高项");
@@ -6240,7 +6271,7 @@
     const end = firstFamilies(t);
     if (end) return end;
     const high = higherBranch(t);
-    const nodes = occurrences(t, !high, () => context.inputLength?.() ?? literal(t).length);
+    const nodes = occurrences(t, !high, () => context.inputLength?.() ?? Math.max(sourceSize(t), literal(t).length));
     return high ? forward(nodes, context) : lowForward(nodes);
   }
   var earlier = (context) => context.expose || context.raised ? {} : context;
@@ -6331,7 +6362,7 @@
       throw e;
     }
   }
-  var readClosed = (input) => readInput(input, false);
+  var readClosed = (input) => withSourceSize(readInput(input, false), typeof input === "string" ? input.length : 0);
   var compareProjection = (a, b) => compare3(readInput(a, true), readInput(b, true));
   function parse2(text) {
     try {
@@ -6494,11 +6525,11 @@
   }
   var isLimit3 = (x) => isClosed(x) ? isLimit2(x) : isLimit(x);
   function fundamental3(x, n, variant = "normal") {
-    return isClosed(x) ? fundamental2(x, n, variant) : fundamental(x, n, variant);
+    return isClosed(x) ? withSourceSize(fundamental2(x, n, variant), sourceSize(x)) : fundamental(x, n, variant);
   }
 
   // src/Version.mjs
-  var version = "4.4.1";
+  var version = "4.4.2";
 
   // src/Projection.mjs
   register_notation({

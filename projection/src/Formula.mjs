@@ -143,13 +143,16 @@ export function parse(input,operations) {
         while (accept('+')) xs.push(product());
         return xs.length===1 ? xs[0] : operations?.sum ? operations.sum(xs) : plus(...xs);
     }
-    // Peel complete enclosing calls or powers in one pass. Long towers
+    // Peel complete enclosing calls, indices or powers in one pass. Long towers
     // and chains of different ψ subscripts never use one stack frame per layer.
     function expression(stop) {
         const shells=[];
         while (i<stop) {
             if ((s[i]==='ω' || s[i]==='Ω') && s.startsWith('^{',i+1) && closing[i+2]===stop-1) {
                 shells.push({base:s[i]==='ω' ? omega : Omega});
+                i+=3;
+            } else if (families.includes(s[i]) && s.startsWith('_{',i+1) && closing[i+2]===stop-1) {
+                shells.push({level:families.indexOf(s[i])+1});
                 i+=3;
             } else if (s[i]==='ψ') {
                 const open=s.startsWith('_{',i+1) ? closing[i+2]+1 : i+1;
@@ -163,9 +166,9 @@ export function parse(input,operations) {
         }
         let result=sum();
         while (shells.length) {
-            const {base,sub}=shells.pop();
-            need(base ? '}' : ')');
-            result=base ? raise(base,result) : collapse(sub,result);
+            const {base,sub,level}=shells.pop();
+            need(sub ? ')' : '}');
+            result=level ? point(level,result) : base ? raise(base,result) : collapse(sub,result);
         }
         return result;
     }

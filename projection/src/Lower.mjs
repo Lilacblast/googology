@@ -197,6 +197,12 @@ export function lowForward(nodes) {
         bindIndex(x, v, x.chain);
         const loc = location(v, x);
         const s = O.point(1, O.successor(loc));
+        // A return to the next sibling needs that sibling's whole index.
+        // Cache these steps from right to left once their scope is bound.
+        if (!end) for (let i = x.kids.length - 1; i > 0; i--) {
+            const next = x.kids[i];
+            if (nodes[next.i - 1].up === next) marker(next);
+        }
         let a = O.zero;
         for (const k of x.kids) if (!k.skip && !(k.marker && x.marker) && (!end || k.i <= end.i)) {
             const y = value(k, end);
@@ -502,9 +508,9 @@ export function expandIndices(value) {
                 root = root.parent;
             }
             if (inner) {
-                if (O.compare(col.step, root.step) >= 0) continue;
                 const head = indexHead(col.step);
                 if ((!head || O.compare(address(head), parent.v) <= 0) && !(y?.depth > root.depth)) continue;
+                if (O.compare(col.step, root.step) >= 0) continue;
             } else if (!col.relay && !(y?.marker && y.parent === parent) && !(root.marker && y?.depth > root.depth)) continue;
             const [h, rest] = split(body, visibleBound(col));
             if (O.isZero(h)) throw new RangeError("无法在 " + print(body) + " 中恢复换层所需的高项");

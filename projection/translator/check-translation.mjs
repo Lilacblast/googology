@@ -201,6 +201,29 @@ for(const api of [Q,bundled]) {
         assert.equal(checkText(api,matrix),text,matrix);
         assert.equal(api.toBMS(text),matrix);
     }
+    // Folding identical calls into a coefficient must not make adjacent
+    // matrices switch notation at different heights.
+    for(const n of [128,2048]) {
+        const m='0 111 211 31 21 321 421 51'+' 111 211 31'.repeat(n);
+        const stem='ψ(Ω_{ψ_{α}(D·α)+'+'Ω_{'.repeat(n),close='}'.repeat(n+1)+')';
+        const upper=stem+'Ω'+close,lower=stem+'ω^{2}'+close;
+        assert.equal(api.toProjection(m),upper);
+        assert.equal(api.toProjection(m.slice(0,-3)),lower);
+        assert.equal(api.toBMS(upper),m);
+        assert.equal(api.print(api.readClosed(upper)),upper);
+        assert.equal(api.print(api.fundamental(api.fromBMS(m),0)),lower);
+        assert.equal(api.compareProjection(lower,upper),-1);
+        assert.equal(oldCompare(oldParse(lower),oldParse(upper)),-1);
+        for(const [tail,result] of [[m,upper+'·2'],[m.slice(0,-3),upper+'+'+lower],['0',upper+'+1']]) {
+            const sum=m+' '+tail;
+            assert.equal(api.toProjection(sum),result);
+            assert.equal(api.print(api.readClosed(result)),result);
+            assert.equal(api.toBMS(result),sum);
+        }
+    }
+    const compressed='ψ(ψ_{α}(D·ψ_{Ω_{2}}(0))·100000000000000000000)';
+    assert.equal(api.print(api.readClosed(compressed)),compressed);
+    assert.throws(()=>api.toColumns(compressed),/数组长度/);
     // Vary the opening, the returned family and the shape of the power
     // independently. Include the distinct placements of a finite coefficient.
     let prior;

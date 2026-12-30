@@ -1,6 +1,36 @@
 import {Omega,terms,unit,coefficient,multiple,join,isZero} from './Ordinal.mjs';
 import {apply,comparePoints,after,name,body,append} from './Binding.mjs';
 
+// A run of calls can already have been written out before it was folded
+// into a coefficient. Its source size affects printing only.
+const sizes=new WeakMap();
+export const sourceSize=t=>sizes.get(t) ?? 0;
+export function withSourceSize(t,n) {
+    if(!n || n<=sourceSize(t) || t.kind==='number')return t;
+    sizes.set(t,n);
+    if(t.kind==='multiple')withSourceSize(t.unit,n);
+    if(t.kind==='sum') {
+        // Each summand prints independently. Count potential iterations
+        // once, without giving every summand the size of the entire sum.
+        for(const part of t.terms) {
+            const root=unit(part),todo=[root];
+            let needed=0;
+            while(todo.length && needed<=n) {
+                for(const x of terms(body(todo.pop()))) {
+                    const u=unit(x);
+                    if(x.kind==='multiple' && name(u).level>1)needed+=Number(x.value);
+                    if(!isZero(body(u)))todo.push(u);
+                }
+            }
+            if(needed && needed<=n) {
+                withSourceSize(root,needed);
+                n-=needed;
+            }
+        }
+    }
+    return t;
+}
+
 // A lower-family occurrence can be read in the scope of the next
 // higher point. A returned leaf may bind to the very next copy.
 function exposedEnd(t,ends) {

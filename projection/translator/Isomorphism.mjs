@@ -1,6 +1,7 @@
 import {Omega,upper,isZero,join,terms,unit,coefficient} from '../src/Ordinal.mjs';
 import {after,append,apply,atStart,body,comparePoints,isTop,name} from '../src/Binding.mjs';
 import {boundary,parseMatrix,readStandard,isBoundary} from './Matrix.mjs';
+import {withSourceSize} from '../src/Spelling.mjs';
 
 export function fromTree(tree) {
     const points=[], open=[], out=[];
@@ -15,7 +16,7 @@ export function fromTree(tree) {
         open.push({point:s,arguments:[]});
     }
     while(open.length)close();
-    return join(out);
+    return withSourceSize(join(out),points.length);
 }
 
 export function fromColumns(a) {

@@ -3,7 +3,7 @@ import * as Binding from './Binding.mjs';
 import * as Formula from './Formula.mjs';
 import {literal,parseLiteral} from './Literal.mjs';
 import {align} from './Alignment.mjs';
-import {occurrences} from './Spelling.mjs';
+import {occurrences,sourceSize,withSourceSize} from './Spelling.mjs';
 import {lowForward,lowInverse} from './Lower.mjs';
 import {forward,inverse} from './Higher.mjs';
 import {parameters,fromParameters} from './Arguments.mjs';
@@ -43,7 +43,7 @@ function compactPrincipal(t,context) {
     const end=firstFamilies(t);
     if(end)return end;
     const high=higherBranch(t);
-    const nodes=occurrences(t,!high,()=>context.inputLength?.() ?? literal(t).length);
+    const nodes=occurrences(t,!high,()=>context.inputLength?.() ?? Math.max(sourceSize(t),literal(t).length));
     return high ? forward(nodes,context) : lowForward(nodes);
 }
 
@@ -142,7 +142,7 @@ function readInput(input,asValue) {
     }
 }
 
-export const readClosed=input=>readInput(input,false);
+export const readClosed=input=>withSourceSize(readInput(input,false),typeof input==='string' ? input.length : 0);
 export const compareProjection=(a,b)=>compareValues(readInput(a,true),readInput(b,true));
 
 export function parse(text) {
@@ -311,5 +311,5 @@ export function compare(a,b) {
 }
 export const isLimit=x=>isClosed(x) ? Binding.isLimit(x) : O.isLimit(x);
 export function fundamental(x,n,variant='normal') {
-    return isClosed(x) ? Binding.fundamental(x,n,variant) : O.fundamental(x,n,variant);
+    return isClosed(x) ? withSourceSize(Binding.fundamental(x,n,variant),sourceSize(x)) : O.fundamental(x,n,variant);
 }

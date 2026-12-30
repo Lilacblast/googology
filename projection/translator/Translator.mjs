@@ -1,7 +1,8 @@
 import {parseMatrix,printMatrix} from './Matrix.mjs';
 import {fromTree,fromBMS,fromColumns,columnsOf} from './Isomorphism.mjs';
-import {readClosed,print} from '../src/Surface.mjs';
-import {compare as compareTerms,fundamental,isLimit} from '../src/Binding.mjs';
+import {readClosed,print,fundamental} from '../src/Surface.mjs';
+import {compare as compareTerms,isLimit} from '../src/Binding.mjs';
+import {withSourceSize} from '../src/Spelling.mjs';
 
 export {parseMatrix,printMatrix,fromTree as evaluate,fromBMS,readClosed,print,fundamental,isLimit};
 export {compareProjection} from '../src/Surface.mjs';
@@ -36,7 +37,7 @@ function checkedProjection(input) {
         throw new TypeError('需要投影式文本或投影项');
     const term=readClosed(input),a=columnsOf(term);
     if(compare(fromColumns(a),term)!==0)throw new Error('候选矩阵 '+printMatrix(a)+' 回译后与输入不符');
-    return {a,term};
+    return {a,term:withSourceSize(term,a.length)};
 }
 
 export function toProjection(input){return print(checkedMatrix(input).term);}

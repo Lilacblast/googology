@@ -1,4 +1,4 @@
-// BMS 与投影互译 v4.4.1
+// BMS 与投影互译 v4.4.2
 var BMSProjection = (() => {
   var __defProp = Object.defineProperty;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -25,8 +25,8 @@ var BMSProjection = (() => {
     compareProjection: () => compareProjection,
     evaluate: () => fromTree,
     fromBMS: () => fromBMS,
-    fundamental: () => fundamental,
-    isLimit: () => isLimit,
+    fundamental: () => fundamental3,
+    isLimit: () => isLimit2,
     parseMatrix: () => parseMatrix,
     print: () => print2,
     printMatrix: () => printMatrix,
@@ -391,7 +391,7 @@ var BMSProjection = (() => {
     }
     if (a.peak && !b.peak) return (yield [a.peak, b]) >= 0 ? 1 : -1;
     if (b.peak && !a.peak) return (yield [b.peak, a]) >= 0 ? -1 : 1;
-    while (a.tag === 2 && b.tag === 2) {
+    while (a.tag === b.tag && (a.tag === 2 || a.tag === pointTag(1) && !a.frame && !b.frame && !a.before && !b.before)) {
       a = a.args[0];
       b = b.args[0];
       const order2 = knownOrder(a, b, compared);
@@ -454,23 +454,22 @@ var BMSProjection = (() => {
         }
         break;
       }
-      case "power": {
-        const powers2 = [];
+      case "power":
+      case "point": {
+        const layers = [];
         let current = x;
-        while (current.kind === "power" && !ranks.has(current)) {
-          powers2.push(current);
-          current = current.exponent;
+        while ((current.kind === "power" || current.kind === "point") && !ranks.has(current)) {
+          layers.push(current);
+          current = current.kind === "power" ? current.exponent : current.index;
         }
         result = normalRank(current);
-        while (powers2.length) {
-          result = rankNode(2, [result]);
-          ranks.set(powers2.pop(), result);
+        while (layers.length) {
+          const layer = layers.pop();
+          result = rankNode(layer.kind === "power" ? 2 : pointTag(layer.level), [result]);
+          ranks.set(layer, result);
         }
         break;
       }
-      case "point":
-        result = rankNode(pointTag(x.level), [normalRank(x.index)]);
-        break;
       case "indexed":
         result = rankNode(4 + family(x), [normalRank(x.index)]);
         break;
@@ -575,6 +574,7 @@ var BMSProjection = (() => {
   }
   var successor = (x) => add(x, one);
   var isSuccessor = (x) => !isZero(x) && tail(x).kind === "number";
+  var isLimit = (x) => !isZero(x) && !isSuccessor(x);
   function predecessor(x) {
     if (!isSuccessor(x)) throw new RangeError("此项没有直接前驱");
     const last2 = natural(coefficient(tail(x)) - 1n);
@@ -1040,6 +1040,115 @@ var BMSProjection = (() => {
     for (const t of chain) highest.set(t, result);
     return result;
   }
+  var sequence = (at3, alternate) => ({ at: at3, alternate });
+  var hole = (bound, plug2 = (x) => x) => ({ bound, plug: plug2 });
+  function mapSequence(seq, f) {
+    return seq.bound ? hole(seq.bound, (x) => f(seq.plug(x))) : sequence((n) => f(seq.at(n)), seq.alternate && ((n) => f(seq.alternate(n))));
+  }
+  function iterate(seed, step) {
+    let last2 = seed, index2 = 0;
+    return sequence((n) => {
+      if (n < index2) {
+        index2 = 0;
+        last2 = seed;
+      }
+      while (index2 < n) {
+        last2 = step(last2);
+        index2++;
+      }
+      return last2;
+    });
+  }
+  function diagonal2(n) {
+    if (!n) return one;
+    let x = point(n, omega);
+    for (let k = n; k >= 1; k--) x = project(first(k), x);
+    return x;
+  }
+  function pointSequence(x) {
+    if (isOmega(x.index)) return sequence((n) => point(x.level, natural(n)));
+    if (isLimit(x.index)) return mapSequence(decompose(x.index), (i) => point(x.level, i));
+    return hole(x);
+  }
+  function powerSequence(x, self2) {
+    const bases = [];
+    while (!isOmega(x)) {
+      const base2 = baseOf(x);
+      let exponent2 = x.exponent;
+      if (!isOmega(base2)) {
+        const { quotient, rest: rest2 } = divide(exponent2, base2);
+        if (!isZero(rest2)) break;
+        exponent2 = quotient;
+      }
+      if (exponent2.kind !== "power" || self2 && same(exponent2, self2)) break;
+      bases.push(base2);
+      x = exponent2;
+    }
+    const seq = powerTail(x, self2);
+    if (!bases.length) return seq;
+    return mapSequence(seq, (y) => {
+      for (let i = bases.length - 1; i >= 0; i--) y = power(bases[i], y);
+      return y;
+    });
+  }
+  function powerTail(x, self2) {
+    if (isOmega(x)) return sequence((n) => natural(n + 1));
+    const base2 = baseOf(x);
+    let exponent2 = x.exponent;
+    if (!isOmega(base2)) {
+      const { quotient, rest: rest2 } = divide(exponent2, base2);
+      if (!isZero(rest2)) {
+        const left = power(base2, quotient);
+        return mapSequence(decompose(omegaPower(rest2), self2), (y) => times(left, y));
+      }
+      exponent2 = quotient;
+    }
+    if (isLimit(exponent2)) return mapSequence(decompose(exponent2, self2), (i) => power(base2, i));
+    const prefix = power(base2, predecessor(exponent2));
+    if (isOmega(base2)) {
+      const at3 = (n) => times(prefix, natural(n + 1));
+      return sequence(at3, (n) => successor(at3(n)));
+    }
+    return mapSequence(decompose(base2, self2), (i) => times(prefix, i));
+  }
+  function indexedSequence(x) {
+    const { name: name2, index: index2 } = x;
+    if (isLimit(index2)) return mapSequence(decompose(index2), (i) => indexed(name2, i));
+    const prev = isSuccessor(index2) ? predecessor(index2) : zero;
+    const level = name2 === "αfp" ? 2 : 1;
+    let initial3 = first(level);
+    if (!isZero(prev)) {
+      const prior = indexed(name2, prev);
+      initial3 = prior === prev ? boundary2(prev, level) : successor(prior);
+    }
+    if (name2 === "I") return iterate(initial3, (y) => indexed("OFP", y));
+    if (name2 === "M" || name2 === "IFP") return iterate(initial3, (y) => indexed("I", y));
+    if (name2 === "MFP") return iterate(initial3, (y) => indexed("M", y));
+    return iterate(initial3, (y) => point(level, y));
+  }
+  function projectionSequence(x) {
+    const outer = [];
+    while (x.argument.kind === "projection" && x.subscript.kind === "point" && isSuccessor(x.subscript.index)) {
+      outer.push(x);
+      x = x.argument;
+    }
+    let seq = innerSequence(x);
+    while (seq.bound && outer.length) {
+      const parent = outer.pop();
+      seq = bind(parent.subscript, parent.argument, seq);
+    }
+    if (!outer.length) return seq;
+    return mapSequence(seq, (y) => {
+      for (let i = outer.length - 1; i >= 0; i--) y = project(outer[i].subscript, y);
+      return y;
+    });
+  }
+  function innerSequence(x) {
+    const { subscript: s, argument: t } = x;
+    if (t.kind === "omegaLayer") return sequence(diagonal2);
+    const inner = decompose(t, s.kind === "point" && isSuccessor(s.index) ? void 0 : s);
+    return bind(s, t, inner);
+  }
   function secondBoundary(s) {
     return point(s.level - 1, add(s, natural(2)));
   }
@@ -1048,6 +1157,108 @@ var BMSProjection = (() => {
   }
   function advancePoint(s, n = 1) {
     return n ? point(s.level, add(s.index, natural(n))) : s;
+  }
+  function alternatingArgument(s, n) {
+    let next2 = advancePoint(s, n);
+    let value = boundary2(next2, s.level - 1);
+    for (let i = n; i > 0; i--) {
+      const current = advancePoint(s, i - 1);
+      value = project(secondBoundary(current), project(next2, value));
+      next2 = current;
+    }
+    return value;
+  }
+  function selfPowers(point3) {
+    const start = project(point3, point3);
+    return iterate(start, (y) => times(start, omegaPower(y)));
+  }
+  function bind(s, t, inner) {
+    if (!inner.bound || compare(inner.bound, s) < 0) return mapSequence(inner, (y) => project(s, y));
+    const { bound, plug: plug2 } = inner;
+    const apply2 = (y) => project(s, plug2(y));
+    if (same(bound, s)) {
+      const seed = same(t, power(s, natural(2))) ? one : same(t, power(s, s)) ? natural(2) : zero;
+      const normal = iterate(apply2(seed), apply2);
+      const alternate = iterate(apply2(isZero(seed) ? one : omega), apply2);
+      return sequence(normal.at, alternate.at);
+    }
+    if (s.kind === "point" && bound.kind === "point" && bound.level < s.level && !same(bound, boundary2(s, bound.level))) {
+      if (isSecondBoundary(s, bound))
+        return sequence((n) => apply2(alternatingArgument(s, n)));
+      if (same(t, bound)) return mapSequence(selfPowers(bound), apply2);
+    }
+    if (s.kind === "point" && bound.kind === "point" && bound.level === s.level && t.kind === "power") {
+      const left = baseOf(t);
+      if (left.kind === "point" && left.level < bound.level && same(left, boundary2(bound, left.level)) && same(t, times(left, bound))) {
+        const powers2 = selfPowers(left);
+        return sequence((n) => project(s, n ? times(powers2.at(n - 1), bound) : project(bound, t)));
+      }
+    }
+    const inside = iterate(origin(bound), (y) => {
+      const value = plug2(y);
+      if (value.kind === "projection" && compare(value.subscript, bound) > 0 && same(origin(bound), origin(value.subscript)) && compare(value, bound) >= 0)
+        return project(bound, value.argument);
+      return project(bound, value);
+    });
+    return mapSequence(inside, apply2);
+  }
+  var sequences = /* @__PURE__ */ new WeakMap();
+  function decompose(x, self2) {
+    if (self2 && same(x, self2)) return hole(self2);
+    const known = !self2 && sequences.get(x);
+    if (known) return known;
+    let seq;
+    if (isZero(x)) seq = sequence(() => zero);
+    else if (isSuccessor(x)) {
+      const pred = predecessor(x);
+      seq = sequence(() => pred);
+    } else switch (x.kind) {
+      case "sum": {
+        const prefix = join(x.terms.slice(0, -1));
+        seq = mapSequence(decompose(tail(x), self2), (y) => add(prefix, y));
+        break;
+      }
+      case "multiple": {
+        const prefix = multiple(x.unit, coefficient(x) - 1n);
+        seq = mapSequence(decompose(x.unit, self2), (y) => add(prefix, y));
+        break;
+      }
+      case "power":
+        seq = powerSequence(x, self2);
+        break;
+      case "point":
+        seq = pointSequence(x);
+        break;
+      case "indexed":
+        seq = indexedSequence(x);
+        break;
+      case "projection":
+        seq = projectionSequence(x);
+        break;
+      default:
+        throw new TypeError("此项缺少基本列 " + x.kind);
+    }
+    if (!self2) sequences.set(x, seq);
+    return seq;
+  }
+  function fundamental(x, n, variant = "normal") {
+    if (!Number.isSafeInteger(n) || n < 0) throw new RangeError("基本列下标须为非负安全整数");
+    const seq = decompose(x);
+    if (!seq.bound) {
+      if (variant === "alter" && isLimit(x)) {
+        if (seq.alternate) return seq.alternate(n);
+        const shift = x.kind !== "projection" || x.argument.kind === "point" || x.argument.kind === "omegaLayer";
+        return seq.at(shift ? n + 1 : n);
+      }
+      if (variant === "short" && n > 0 && seq.alternate) {
+        const middle = seq.alternate(0);
+        if (compare(seq.at(0), middle) < 0 && compare(middle, seq.at(1)) < 0)
+          return n === 1 ? middle : seq.at(n - 1);
+      }
+      return seq.at(n);
+    }
+    const { bound, plug: plug2 } = seq;
+    return plug2(iterate(origin(bound), (y) => project(bound, y)).at(n));
   }
 
   // ../src/Binding.mjs
@@ -1095,7 +1306,7 @@ var BMSProjection = (() => {
   function apply(s, a = zero) {
     return isZero(a) && atStart(s) ? one : { kind: "projected", subscript: s, argument: a };
   }
-  function diagonal2(n) {
+  function diagonal3(n) {
     if (!Number.isSafeInteger(n) || n < 0) throw new RangeError("层数须为非负安全整数");
     let x = zero;
     for (let k = n + 1; k >= 1; k--) x = apply(first(k), x);
@@ -1141,7 +1352,7 @@ var BMSProjection = (() => {
     for (const v of xs) for (const t of terms(v)) append2(out, t);
     return join(out);
   }
-  function isLimit(x) {
+  function isLimit2(x) {
     return !isZero(x) && (isTop(x) || terms(x).at(-1).kind !== "number");
   }
   function exceptLast(xs) {
@@ -1213,9 +1424,9 @@ var BMSProjection = (() => {
   function plug(t, inner) {
     return enclose(t, sum([t.at(-1).before, inner]), 0, t.length - 2);
   }
-  function fundamental(x, n, variant = "normal") {
+  function fundamental2(x, n, variant = "normal") {
     if (!Number.isSafeInteger(n) || n < 0) throw new RangeError("基本列下标须为非负安全整数");
-    if (isTop(x)) return diagonal2(variant === "alter" ? n + 1 : n);
+    if (isTop(x)) return diagonal3(variant === "alter" ? n + 1 : n);
     if (isZero(x)) return x;
     const path = spine(x), i = path.length - 1, end = path[i];
     if (!i) return end.before;
@@ -1263,6 +1474,128 @@ var BMSProjection = (() => {
     return plug(path, value);
   }
 
+  // ../src/Spelling.mjs
+  var sizes = /* @__PURE__ */ new WeakMap();
+  var sourceSize = (t) => sizes.get(t) ?? 0;
+  function withSourceSize(t, n) {
+    if (!n || n <= sourceSize(t) || t.kind === "number") return t;
+    sizes.set(t, n);
+    if (t.kind === "multiple") withSourceSize(t.unit, n);
+    if (t.kind === "sum") {
+      for (const part of t.terms) {
+        const root2 = unit(part), todo = [root2];
+        let needed = 0;
+        while (todo.length && needed <= n) {
+          for (const x of terms(body(todo.pop()))) {
+            const u = unit(x);
+            if (x.kind === "multiple" && name(u).level > 1) needed += Number(x.value);
+            if (!isZero(body(u))) todo.push(u);
+          }
+        }
+        if (needed && needed <= n) {
+          withSourceSize(root2, needed);
+          n -= needed;
+        }
+      }
+    }
+    return t;
+  }
+  function exposedEnd(t, ends) {
+    const path = [];
+    while (!ends.has(t) && !isZero(body(t))) {
+      path.push(t);
+      t = unit(terms(body(t)).at(-1));
+    }
+    let point3 = ends.has(t) ? ends.get(t) : name(t);
+    while (path.length) {
+      t = path.pop();
+      if (point3 && comparePoints(name(t), point3) < 0) point3 = void 0;
+      ends.set(t, point3);
+    }
+    return point3;
+  }
+  function run(t, copies, parent, scope2, prev, next2, ends) {
+    const s = name(t), marker = s.level > 1, depth = parent.depth + 1;
+    const first4 = prev && !prev.marker && prev.scope && (marker && scope2 === parent && prev.scope === parent || !scope2 && isZero(body(t)) && parent.marker);
+    const leaf = exposedEnd(t, ends);
+    let origin2 = parent;
+    if (leaf?.level === 1)
+      while (origin2 && comparePoints(origin2.point, leaf) >= 0) origin2 = origin2.scope;
+    else origin2 = void 0;
+    if (marker && scope2 === parent && origin2 === parent) return copies;
+    const inner = origin2 && depth > origin2.depth + 1;
+    const last2 = origin2 && (inner ? !next2 || next2.depth <= origin2.depth + 1 : depth === origin2.depth + 1 && (marker || next2?.depth === depth && next2.marker));
+    const a = [];
+    if (first4) {
+      a.push(1n);
+      copies--;
+    }
+    if (last2 && copies > 1n) a.push(copies - 1n, 1n);
+    else a.push(copies);
+    return a;
+  }
+  function occurrences(term, lower2 = false, spellingLength) {
+    let remaining;
+    const nodes = [], stack = [{ args: terms(term), at: 0 }], ends = /* @__PURE__ */ new WeakMap();
+    while (stack.length) {
+      const state = stack.at(-1);
+      if (state.at === state.args.length) {
+        if (state.parent) state.parent.end = nodes.length;
+        stack.pop();
+        continue;
+      }
+      const t = state.args[state.at], u = unit(t), point3 = name(u);
+      const parent = state.parent, depth = stack.length - 1, marker = point3.level > 1;
+      let scope2 = parent;
+      while (scope2 && comparePoints(scope2.point, point3) >= 0) scope2 = scope2.scope;
+      const sibling = state.args[state.at + 1];
+      let next2 = sibling ? { depth, marker: name(unit(sibling)).level > 1 } : state.next;
+      let copies = coefficient(t);
+      if (lower2 && parent && copies > 1n) {
+        if (!state.run) {
+          state.run = run(u, copies, parent, scope2, nodes.at(-1), next2, ends);
+          if (typeof state.run === "bigint" && spellingLength) {
+            remaining ??= BigInt(spellingLength());
+            remaining -= copies;
+            if (remaining < 0n) throw new RangeError("逐层投影式短于展开的迭代下标");
+          }
+        }
+        if (typeof state.run === "bigint") {
+          copies = 1n;
+          if (!--state.run) state.run = void 0;
+        } else {
+          copies = state.run.shift();
+          if (!state.run.length) state.run = void 0;
+        }
+        if (state.run) next2 = { depth, marker };
+      }
+      if (!state.run) state.at++;
+      const x = { point: point3, parent, scope: scope2, copies, depth, marker, i: nodes.length, end: nodes.length + 1, kids: [] };
+      parent?.kids.push(x);
+      nodes.push(x);
+      if (!isZero(body(u))) stack.push({ args: terms(body(u)), at: 0, parent: x, next: next2 });
+    }
+    return nodes;
+  }
+  function reassemble(calls) {
+    const open2 = [], roots = [];
+    function close2() {
+      const { point: point3, args, copies } = open2.pop();
+      append2(open2.length ? open2.at(-1).args : roots, multiple(apply(point3, join(args)), copies));
+    }
+    for (const { point: point3, depth, copies = 1n } of calls) {
+      if (depth > open2.length) throw new SyntaxError("投影式缺少外层调用");
+      while (open2.length > depth) close2();
+      let scope2 = open2.at(-1);
+      while (scope2 && comparePoints(scope2.point, point3) >= 0) scope2 = scope2.scope;
+      const expected = scope2 ? after(scope2.point, point3.level) : Omega;
+      if (comparePoints(point3, expected)) throw new SyntaxError("下标无法在当前作用域生成");
+      open2.push({ point: point3, args: [], scope: scope2, copies });
+    }
+    while (open2.length) close2();
+    return join(roots);
+  }
+
   // Isomorphism.mjs
   function fromTree(tree) {
     const points = [], open2 = [], out = [];
@@ -1277,7 +1610,7 @@ var BMSProjection = (() => {
       open2.push({ point: s, arguments: [] });
     }
     while (open2.length) close2();
-    return join(out);
+    return withSourceSize(join(out), points.length);
   }
   function fromColumns(a) {
     return isBoundary(a) ? upper : fromTree(readStandard(a));
@@ -1505,6 +1838,9 @@ var BMSProjection = (() => {
         if ((s[i] === "ω" || s[i] === "Ω") && s.startsWith("^{", i + 1) && closing[i + 2] === stop - 1) {
           shells.push({ base: s[i] === "ω" ? omega : Omega });
           i += 3;
+        } else if (families.includes(s[i]) && s.startsWith("_{", i + 1) && closing[i + 2] === stop - 1) {
+          shells.push({ level: families.indexOf(s[i]) + 1 });
+          i += 3;
         } else if (s[i] === "ψ") {
           const open2 = s.startsWith("_{", i + 1) ? closing[i + 2] + 1 : i + 1;
           if (s[open2] !== "(" || closing[open2] !== stop - 1) break;
@@ -1517,9 +1853,9 @@ var BMSProjection = (() => {
       }
       let result2 = sum3();
       while (shells.length) {
-        const { base: base2, sub: sub2 } = shells.pop();
-        need(base2 ? "}" : ")");
-        result2 = base2 ? raise(base2, result2) : collapse3(sub2, result2);
+        const { base: base2, sub: sub2, level } = shells.pop();
+        need(sub2 ? ")" : "}");
+        result2 = level ? point(level, result2) : base2 ? raise(base2, result2) : collapse3(sub2, result2);
       }
       return result2;
     }
@@ -1833,103 +2169,6 @@ var BMSProjection = (() => {
     return foldBelow(x);
   }
 
-  // ../src/Spelling.mjs
-  function exposedEnd(t, ends) {
-    const path = [];
-    while (!ends.has(t) && !isZero(body(t))) {
-      path.push(t);
-      t = unit(terms(body(t)).at(-1));
-    }
-    let point3 = ends.has(t) ? ends.get(t) : name(t);
-    while (path.length) {
-      t = path.pop();
-      if (point3 && comparePoints(name(t), point3) < 0) point3 = void 0;
-      ends.set(t, point3);
-    }
-    return point3;
-  }
-  function run(t, copies, parent, scope2, prev, next2, ends) {
-    const s = name(t), marker = s.level > 1, depth = parent.depth + 1;
-    const first4 = prev && !prev.marker && prev.scope && (marker && scope2 === parent && prev.scope === parent || !scope2 && isZero(body(t)) && parent.marker);
-    const leaf = exposedEnd(t, ends);
-    let origin2 = parent;
-    if (leaf?.level === 1)
-      while (origin2 && comparePoints(origin2.point, leaf) >= 0) origin2 = origin2.scope;
-    else origin2 = void 0;
-    if (marker && scope2 === parent && origin2 === parent) return copies;
-    const inner = origin2 && depth > origin2.depth + 1;
-    const last2 = origin2 && (inner ? !next2 || next2.depth <= origin2.depth + 1 : depth === origin2.depth + 1 && (marker || next2?.depth === depth && next2.marker));
-    const a = [];
-    if (first4) {
-      a.push(1n);
-      copies--;
-    }
-    if (last2 && copies > 1n) a.push(copies - 1n, 1n);
-    else a.push(copies);
-    return a;
-  }
-  function occurrences(term, lower2 = false, spellingLength) {
-    let remaining;
-    const nodes = [], stack = [{ args: terms(term), at: 0 }], ends = /* @__PURE__ */ new WeakMap();
-    while (stack.length) {
-      const state = stack.at(-1);
-      if (state.at === state.args.length) {
-        if (state.parent) state.parent.end = nodes.length;
-        stack.pop();
-        continue;
-      }
-      const t = state.args[state.at], u = unit(t), point3 = name(u);
-      const parent = state.parent, depth = stack.length - 1, marker = point3.level > 1;
-      let scope2 = parent;
-      while (scope2 && comparePoints(scope2.point, point3) >= 0) scope2 = scope2.scope;
-      const sibling = state.args[state.at + 1];
-      let next2 = sibling ? { depth, marker: name(unit(sibling)).level > 1 } : state.next;
-      let copies = coefficient(t);
-      if (lower2 && parent && copies > 1n) {
-        if (!state.run) {
-          state.run = run(u, copies, parent, scope2, nodes.at(-1), next2, ends);
-          if (typeof state.run === "bigint" && spellingLength) {
-            remaining ??= BigInt(spellingLength());
-            remaining -= copies;
-            if (remaining < 0n) throw new RangeError("逐层投影式短于展开的迭代下标");
-          }
-        }
-        if (typeof state.run === "bigint") {
-          copies = 1n;
-          if (!--state.run) state.run = void 0;
-        } else {
-          copies = state.run.shift();
-          if (!state.run.length) state.run = void 0;
-        }
-        if (state.run) next2 = { depth, marker };
-      }
-      if (!state.run) state.at++;
-      const x = { point: point3, parent, scope: scope2, copies, depth, marker, i: nodes.length, end: nodes.length + 1, kids: [] };
-      parent?.kids.push(x);
-      nodes.push(x);
-      if (!isZero(body(u))) stack.push({ args: terms(body(u)), at: 0, parent: x, next: next2 });
-    }
-    return nodes;
-  }
-  function reassemble(calls) {
-    const open2 = [], roots = [];
-    function close2() {
-      const { point: point3, args, copies } = open2.pop();
-      append2(open2.length ? open2.at(-1).args : roots, multiple(apply(point3, join(args)), copies));
-    }
-    for (const { point: point3, depth, copies = 1n } of calls) {
-      if (depth > open2.length) throw new SyntaxError("投影式缺少外层调用");
-      while (open2.length > depth) close2();
-      let scope2 = open2.at(-1);
-      while (scope2 && comparePoints(scope2.point, point3) >= 0) scope2 = scope2.scope;
-      const expected = scope2 ? after(scope2.point, point3.level) : Omega;
-      if (comparePoints(point3, expected)) throw new SyntaxError("下标无法在当前作用域生成");
-      open2.push({ point: point3, args: [], scope: scope2, copies });
-    }
-    while (open2.length) close2();
-    return join(roots);
-  }
-
   // ../src/Lower.mjs
   var edge = boundary2(alpha, 1);
   var inaccessible = indexed("I");
@@ -2099,6 +2338,10 @@ var BMSProjection = (() => {
       bindIndex(x, v, x.chain);
       const loc = location(v, x);
       const s = point(1, successor(loc));
+      if (!end) for (let i = x.kids.length - 1; i > 0; i--) {
+        const next2 = x.kids[i];
+        if (nodes[next2.i - 1].up === next2) marker(next2);
+      }
       let a = zero;
       for (const k of x.kids) if (!k.skip && !(k.marker && x.marker) && (!end || k.i <= end.i)) {
         const y = value(k, end);
@@ -2382,9 +2625,9 @@ var BMSProjection = (() => {
           root2 = root2.parent;
         }
         if (inner) {
-          if (compare(col.step, root2.step) >= 0) continue;
           const head = indexHead(col.step);
           if ((!head || compare(address(head), parent.v) <= 0) && !(y?.depth > root2.depth)) continue;
+          if (compare(col.step, root2.step) >= 0) continue;
         } else if (!col.relay && !(y?.marker && y.parent === parent) && !(root2.marker && y?.depth > root2.depth)) continue;
         const [h, rest2] = split(body2, visibleBound(col));
         if (isZero(h)) throw new RangeError("无法在 " + print(body2) + " 中恢复换层所需的高项");
@@ -3647,11 +3890,11 @@ var BMSProjection = (() => {
     }
     return point2(t, lower);
   }
-  function iterate(limit, n, variant) {
+  function iterate2(limit, n, variant) {
     if (isOmega(n)) return limit;
     const index2 = Number(n.value) - 1;
     if (index2 > 4294967295) throw new RangeError("展开 Ω 下标所需的作用域数超过 JS 数组长度");
-    return fundamental(limit, index2, variant);
+    return fundamental2(limit, index2, variant);
   }
   function readLifted(x, read) {
     const product2 = readProduct2(x, read);
@@ -3680,7 +3923,7 @@ var BMSProjection = (() => {
     const term = fromParameters(value);
     if (!point2(term, Omega) || !openEnd(term.argument)) return;
     const limit = apply(Omega, sum([term.argument, apply(alpha)]));
-    return parameters(iterate(limit, index2));
+    return parameters(iterate2(limit, index2));
   }
   function repeated(x, inside = false) {
     if (point2(x, alpha) && isZero(x.argument)) return omega;
@@ -5469,7 +5712,7 @@ var BMSProjection = (() => {
       while (j + i + 1 < path.length && at2(path[j + i].point, after(path[j + source2].point, 1)) && path[j + i + 1].point.level === 2) j += i;
       const copies = multiple(collapse2(second2, head), BigInt(j / i - 1));
       const entry = add(head, copies);
-      const next2 = path[j + source2] ? after(path[j + source2].point, 1) : spine(iterate(limit, natural(j / i + 1), "alter")).at(-1).point;
+      const next2 = path[j + source2] ? after(path[j + source2].point, 1) : spine(iterate2(limit, natural(j / i + 1), "alter")).at(-1).point;
       const slots = terms(enclose(path, zero, j + 1));
       let value = zero;
       for (let k = slots.length - 1; k >= 0; k--) {
@@ -5497,7 +5740,7 @@ var BMSProjection = (() => {
       n += coefficient(tail2[0]);
     }
     const limit = root(prefix), width = spine(limit).length - 1;
-    const copy = iterate(limit, natural(n + 1n), "alter");
+    const copy = iterate2(limit, natural(n + 1n), "alter");
     const path = spine(copy), i = Number(n) * width;
     if (!path[i + 1] || path[i + 1].point.level !== 2) return;
     if (coefficient(part) !== 1n) return;
@@ -5686,7 +5929,7 @@ var BMSProjection = (() => {
       }
       if (!close2 && parts2.length === 1) {
         const limit = root(sum([body3, apply(alpha)]));
-        return parameters(iterate(limit, natural(coefficient(part))));
+        return parameters(iterate2(limit, natural(coefficient(part))));
       }
       for (let n = coefficient(part); n > 0n; n--) {
         copies.push({ host, body: rebind(item, { point: Omega, image: host }).argument });
@@ -5934,7 +6177,7 @@ var BMSProjection = (() => {
       if (empty2 || coefficient(a[i]) > 1n) {
         if (i + 1 !== a.length) return;
         const limit = root(sum([prefix, digits2, apply(alpha)]));
-        return parameters(iterate(limit, natural(coefficient(a[i]) + BigInt(empty2))));
+        return parameters(iterate2(limit, natural(coefficient(a[i]) + BigInt(empty2))));
       }
       i++;
     } else if (closes) return;
@@ -6131,7 +6374,7 @@ var BMSProjection = (() => {
       if (v) return v;
     }
     if (compare(x, firstSelf2) < 0) return enumeration(x);
-    return diagonal3(x) ?? regular3(x);
+    return diagonal4(x) ?? regular3(x);
   }
   function returnExponent(t) {
     const base2 = baseOf(t);
@@ -6187,7 +6430,7 @@ var BMSProjection = (() => {
       return ordinary(x);
     }
   }
-  function diagonal3(x) {
+  function diagonal4(x) {
     let level = 0, t = x;
     while (t.kind === "projection" && t.subscript.level === level + 1 && isOne(t.subscript.index)) {
       level++;
@@ -6239,7 +6482,7 @@ var BMSProjection = (() => {
     try {
       const v = readLiftedFull(text, writtenOut, reading);
       if (!v) return;
-      const d = diagonal3(v);
+      const d = diagonal4(v);
       if (d) return d;
       if (!writtenOut(v)) return;
       if (reading.merged) {
@@ -6298,7 +6541,7 @@ var BMSProjection = (() => {
     const end = firstFamilies(t);
     if (end) return end;
     const high = higherBranch(t);
-    const nodes = occurrences(t, !high, () => context.inputLength?.() ?? literal(t).length);
+    const nodes = occurrences(t, !high, () => context.inputLength?.() ?? Math.max(sourceSize(t), literal(t).length));
     return high ? forward(nodes, context) : lowForward(nodes);
   }
   var earlier = (context) => context.expose || context.raised ? {} : context;
@@ -6389,7 +6632,7 @@ var BMSProjection = (() => {
       throw e;
     }
   }
-  var readClosed = (input) => readInput(input, false);
+  var readClosed = (input) => withSourceSize(readInput(input, false), typeof input === "string" ? input.length : 0);
   var compareProjection = (a, b) => compare3(readInput(a, true), readInput(b, true));
   var spellings = /* @__PURE__ */ new WeakMap();
   function finalReadings(term) {
@@ -6537,9 +6780,12 @@ var BMSProjection = (() => {
     spellings.set(term, text);
     return text;
   }
+  function fundamental3(x, n, variant = "normal") {
+    return isClosed(x) ? withSourceSize(fundamental2(x, n, variant), sourceSize(x)) : fundamental(x, n, variant);
+  }
 
   // ../src/Version.mjs
-  var version = "4.4.1";
+  var version = "4.4.2";
 
   // Translator.mjs
   function compare4(a, b) {
@@ -6567,7 +6813,7 @@ var BMSProjection = (() => {
       throw new TypeError("需要投影式文本或投影项");
     const term = readClosed(input), a = columnsOf(term);
     if (compare4(fromColumns(a), term) !== 0) throw new Error("候选矩阵 " + printMatrix(a) + " 回译后与输入不符");
-    return { a, term };
+    return { a, term: withSourceSize(term, a.length) };
   }
   function toProjection(input) {
     return print2(checkedMatrix(input).term);

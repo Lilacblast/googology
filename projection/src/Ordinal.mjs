@@ -198,7 +198,10 @@ function* orderOf(a,b,compared) {
     }
     if (a.peak && !b.peak) return (yield [a.peak,b])>=0 ? 1 : -1;
     if (b.peak && !a.peak) return (yield [b.peak,a])>=0 ? -1 : 1;
-    while (a.tag===2 && b.tag===2) {
+    // Powers of ω and ordinary Ω indices are strictly increasing. Strip
+    // shared layers together, retaining cuts and projection frames.
+    while (a.tag===b.tag && (a.tag===2 || a.tag===pointTag(1) &&
+        !a.frame && !b.frame && !a.before && !b.before)) {
         a=a.args[0]; b=b.args[0];
         const order=knownOrder(a,b,compared);
         if (order!==undefined) return order;
@@ -257,23 +260,22 @@ function normalRank(x) {
             }
             break;
         }
-        case 'power': {
-            const powers=[];
+        case 'power':
+        case 'point': {
+            const layers=[];
             let current=x;
-            while (current.kind==='power' && !ranks.has(current)) {
-                powers.push(current);
-                current=current.exponent;
+            while ((current.kind==='power' || current.kind==='point') && !ranks.has(current)) {
+                layers.push(current);
+                current=current.kind==='power' ? current.exponent : current.index;
             }
             result=normalRank(current);
-            while (powers.length) {
-                result=rankNode(2,[result]);
-                ranks.set(powers.pop(),result);
+            while (layers.length) {
+                const layer=layers.pop();
+                result=rankNode(layer.kind==='power' ? 2 : pointTag(layer.level),[result]);
+                ranks.set(layer,result);
             }
             break;
         }
-        case 'point':
-            result=rankNode(pointTag(x.level),[normalRank(x.index)]);
-            break;
         case 'indexed':
             result=rankNode(4+family(x),[normalRank(x.index)]);
             break;
